@@ -37,6 +37,16 @@ function load(path, imports) {
 const auth = { user: { id: 'user-a' }, profile: { displayName: 'Local Reader', role: 'student', interests: ['Music'] } };
 const Home = load('../src/screens/HomeScreen.tsx', {
   'react-native': native,
+  '../../constants/typography': {
+    fonts: { regular: 'OpenSans', semibold: 'OpenSans', bold: 'OpenSans', extrabold: 'OpenSans' },
+    fontSizes: new Proxy({}, { get: (_, key) => Number(String(key).slice(1)) }),
+  },
+  '../constants/typography': {
+    fonts: { regular: 'OpenSans', semibold: 'OpenSans', bold: 'OpenSans', extrabold: 'OpenSans' },
+    fontSizes: new Proxy({}, { get: (_, key) => Number(String(key).slice(1)) }),
+  },
+  '../../components/AppText': { Text: 'Text', TextInput: 'TextInput' },
+  '../components/AppText': { Text: 'Text', TextInput: 'TextInput' },
   'react-native-safe-area-context': { SafeAreaView: 'SafeAreaView' },
   '@react-navigation/native': { useNavigation: () => navigation },
   '../components/CategoryFilterBar': component('CategoryFilterBar'),
@@ -49,6 +59,18 @@ const Home = load('../src/screens/HomeScreen.tsx', {
   '../services/mapEvents': { MAP_CATEGORY_SLUGS, categoryForSlug },
 });
 const Profile = load('../src/screens/main/ProfileScreen.tsx', {
+  '../../constants/typography': {
+    fonts: {
+      regular: 'OpenSans',
+      semibold: 'OpenSans',
+      bold: 'OpenSans',
+      extrabold: 'OpenSans',
+    },
+    fontSizes: new Proxy({}, {
+      get: (_, key) => Number(String(key).slice(1)),
+    }),
+  },
+  '../../components/AppText': { Text: 'Text', TextInput: 'TextInput' },
   'react-native': native,
   '@react-native-vector-icons/lucide': {
     Lucide: props => React.createElement('Lucide', props),

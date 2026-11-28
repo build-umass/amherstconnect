@@ -1,8 +1,9 @@
+import { Text } from '../../components/AppText';
+import { fonts, fontSizes } from '../../constants/typography';
 import { Lucide } from '@react-native-vector-icons/lucide';
 import React, { useState, useCallback, useRef } from 'react';
 import {
   View,
-  Text,
   StyleSheet,
   ScrollView,
   TouchableOpacity,
@@ -268,11 +269,11 @@ const styles = StyleSheet.create({
   },
   topBarTitle: {
     color: '#fff',
-    fontSize: 18,
-    fontWeight: '700',
+    fontSize: fontSizes.s18,
+    fontFamily: fonts.bold,
   },
   gearIcon: {
-    fontSize: 22,
+    fontSize: fontSizes.s22,
   },
 
   /* Avatar */
@@ -298,8 +299,8 @@ const styles = StyleSheet.create({
   },
   avatarLetter: {
     color: '#fff',
-    fontSize: 36,
-    fontWeight: '700',
+    fontSize: fontSizes.s36,
+    fontFamily: fonts.bold,
   },
   cameraOverlay: {
     position: 'absolute',
@@ -315,14 +316,14 @@ const styles = StyleSheet.create({
     borderColor: MAROON,
   },
   cameraIcon: {
-    fontSize: 14,
+    fontSize: fontSizes.s14,
   },
 
   /* Name & role */
   displayName: {
     color: '#fff',
-    fontSize: 22,
-    fontWeight: '700',
+    fontSize: fontSizes.s22,
+    fontFamily: fonts.bold,
     marginBottom: 8,
   },
   roleBadge: {
@@ -333,8 +334,8 @@ const styles = StyleSheet.create({
   },
   roleBadgeText: {
     color: '#fff',
-    fontSize: 13,
-    fontWeight: '500',
+    fontSize: fontSizes.s13,
+    fontFamily: fonts.semibold,
   },
 
   /* ── Stats row ── */
@@ -358,18 +359,18 @@ const styles = StyleSheet.create({
     gap: 2,
   },
   statEmoji: {
-    fontSize: 18,
+    fontSize: fontSizes.s18,
     marginBottom: 2,
   },
   statNumber: {
-    fontSize: 20,
-    fontWeight: '700',
+    fontSize: fontSizes.s20,
+    fontFamily: fonts.bold,
     color: '#1A1A1A',
   },
   statLabel: {
-    fontSize: 12,
+    fontSize: fontSizes.s12,
     color: '#888',
-    fontWeight: '500',
+    fontFamily: fonts.semibold,
   },
   statDivider: {
     width: 1,
@@ -389,17 +390,17 @@ const styles = StyleSheet.create({
     marginBottom: 12,
   },
   sectionTitle: {
-    fontSize: 17,
-    fontWeight: '800',
+    fontSize: fontSizes.s17,
+    fontFamily: fonts.extrabold,
     color: '#1A1A1A',
   },
   editLink: {
-    fontSize: 14,
-    fontWeight: '600',
+    fontSize: fontSizes.s14,
+    fontFamily: fonts.semibold,
     color: MAROON,
   },
   emptyHint: {
-    fontSize: 14,
+    fontSize: fontSizes.s14,
     color: '#999',
     marginBottom: 8,
   },
@@ -420,8 +421,8 @@ const styles = StyleSheet.create({
     borderColor: '#E8E8E8',
   },
   chipText: {
-    fontSize: 13,
-    fontWeight: '500',
+    fontSize: fontSizes.s13,
+    fontFamily: fonts.semibold,
     color: '#1A1A1A',
   },
 
@@ -443,16 +444,16 @@ const styles = StyleSheet.create({
     borderBottomColor: MAROON,
   },
   tabText: {
-    fontSize: 14,
-    fontWeight: '600',
+    fontSize: fontSizes.s14,
+    fontFamily: fonts.semibold,
     color: '#999',
   },
   tabTextActive: {
     color: '#1A1A1A',
   },
   tabBadge: {
-    fontSize: 12,
-    fontWeight: '700',
+    fontSize: fontSizes.s12,
+    fontFamily: fonts.bold,
     color: MAROON,
   },
 
@@ -463,7 +464,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
   },
   emptyTabText: {
-    fontSize: 14,
+    fontSize: fontSizes.s14,
     color: '#aaa',
     textAlign: 'center',
     lineHeight: 20,

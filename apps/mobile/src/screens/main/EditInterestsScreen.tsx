@@ -1,7 +1,8 @@
+import { Text } from '../../components/AppText';
+import { fonts, fontSizes } from '../../constants/typography';
 import React, { useState } from 'react';
 import {
   View,
-  Text,
   StyleSheet,
   TouchableOpacity,
   Alert,
@@ -90,8 +91,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: 24,
     paddingTop: 24,
   },
-  heading: { fontSize: 24, fontWeight: '700', marginBottom: 8 },
-  sub: { fontSize: 15, color: '#666', marginBottom: 24 },
+  heading: { fontSize: fontSizes.s24, fontFamily: fonts.bold, marginBottom: 8 },
+  sub: { fontSize: fontSizes.s15, color: '#666', marginBottom: 24 },
   tags: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
   tag: {
     borderWidth: 1,
@@ -101,7 +102,7 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
   },
   tagSelected: { backgroundColor: MAROON, borderColor: MAROON },
-  tagText: { fontSize: 14, color: '#333' },
+  tagText: { fontSize: fontSizes.s14, color: '#333' },
   tagTextSelected: { color: '#fff' },
   actions: { marginTop: 'auto', paddingBottom: 40, gap: 16 },
   primary: {
@@ -110,6 +111,6 @@ const styles = StyleSheet.create({
     paddingVertical: 16,
     alignItems: 'center',
   },
-  primaryText: { color: '#fff', fontSize: 17, fontWeight: '600' },
-  cancel: { textAlign: 'center', color: '#999', fontSize: 15 },
+  primaryText: { color: '#fff', fontSize: fontSizes.s17, fontFamily: fonts.semibold },
+  cancel: { textAlign: 'center', color: '#999', fontSize: fontSizes.s15 },
 });

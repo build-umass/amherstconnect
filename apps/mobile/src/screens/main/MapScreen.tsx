@@ -1,3 +1,5 @@
+import { Text, TextInput } from '../../components/AppText';
+import { fonts, fontSizes } from '../../constants/typography';
 const MAP_CATEGORY_ICONS: Record<string, React.ComponentProps<typeof Lucide>['name']> = {
   'Talks & Lectures': 'mic',
   'Workshops & Classes': 'book-open',
@@ -13,10 +15,8 @@ import { Lucide } from '@react-native-vector-icons/lucide';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   View,
-  Text,
   StyleSheet,
   SafeAreaView,
-  TextInput,
   ActivityIndicator,
   Pressable,
 } from 'react-native';
@@ -381,8 +381,8 @@ const styles = StyleSheet.create({
     shadowRadius:      6,
     elevation:         6,
   },
-  searchIcon:  { fontSize: 14 },
-  searchInput: { flex: 1, fontSize: 14, color: '#1A1A1A' },
+  searchIcon:  { fontSize: fontSizes.s14 },
+  searchInput: { flex: 1, fontSize: fontSizes.s14, color: '#1A1A1A' },
 
   filterBarWrapper: {
     position: 'absolute',
@@ -414,7 +414,7 @@ const styles = StyleSheet.create({
     shadowRadius:      4,
     elevation:         4,
   },
-  statusText: { fontSize: 13, color: '#1A1A1A' },
+  statusText: { fontSize: fontSizes.s13, color: '#1A1A1A' },
 
   // Outer wrapper — gives Android a fixed bounding box to render the marker into
   // Without this Android renders before dimensions are calculated → falls back to default dot
@@ -439,6 +439,6 @@ const styles = StyleSheet.create({
     height:       54,
     borderRadius: 27,
   },
-  pinEmoji: { fontSize: 22 },
+  pinEmoji: { fontSize: fontSizes.s22 },
 
 });

@@ -1,6 +1,12 @@
+import { Text } from './AppText';
+import { fonts, fontSizes } from '../constants/typography';
 
 import React from 'react';
-import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
+import {
+  View,
+  StyleSheet,
+  TouchableOpacity,
+} from 'react-native';
 import { Lucide } from '@react-native-vector-icons/lucide';
 import { EventCardProps, EventCategory } from '../types/event';
 
@@ -104,14 +110,14 @@ const styles = StyleSheet.create({
     gap: 2,
   },
   category: {
-    fontSize: 11,
-    fontWeight: '700',
+    fontSize: fontSizes.s11,
+    fontFamily: fonts.bold,
     textTransform: 'uppercase',
     letterSpacing: 0.4,
   },
   title: {
-    fontSize: 15,
-    fontWeight: '700',
+    fontSize: fontSizes.s15,
+    fontFamily: fonts.bold,
     color: '#1A1A1A',
   },
   metaRow: {
@@ -120,7 +126,7 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   meta: {
-    fontSize: 12,
+    fontSize: fontSizes.s12,
     color: '#666',
   },
 });

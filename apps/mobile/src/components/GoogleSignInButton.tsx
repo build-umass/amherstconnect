@@ -1,5 +1,13 @@
+import { Text } from './AppText';
+import { fonts, fontSizes } from '../constants/typography';
 import React from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, ActivityIndicator, Platform } from 'react-native';
+import {
+  View,
+  StyleSheet,
+  TouchableOpacity,
+  ActivityIndicator,
+  Platform,
+} from 'react-native';
 import { Image } from 'expo-image';
 import googleLogo from '../../assets/images/google-g-logo.svg';
 
@@ -68,5 +76,5 @@ const styles = StyleSheet.create({
   disabled: { opacity: 0.5 },
   content: { flexDirection: 'row', alignItems: 'center', gap: spec.gap },
   logo: { width: 20, height: 20 },
-  text: { fontSize: 16, fontWeight: '500', color: '#1F1F1F' },
+  text: { fontSize: fontSizes.s16, fontFamily: fonts.semibold, color: '#1F1F1F' },
 });

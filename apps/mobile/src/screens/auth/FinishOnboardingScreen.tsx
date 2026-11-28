@@ -1,5 +1,12 @@
+import { Text } from '../../components/AppText';
+import { fonts, fontSizes } from '../../constants/typography';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, ActivityIndicator } from 'react-native';
+import {
+  View,
+  StyleSheet,
+  TouchableOpacity,
+  ActivityIndicator,
+} from 'react-native';
 import { useAuth } from '../../contexts/AuthContext';
 
 // Last onboarding step while interest selection is hidden (constants/features).
@@ -51,10 +58,10 @@ export default function FinishOnboardingScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#fff', paddingHorizontal: 24, justifyContent: 'center' },
-  heading: { fontSize: 24, fontWeight: '700', marginBottom: 12, color: '#1a1a1a' },
-  body: { fontSize: 15, color: '#555', marginBottom: 32, lineHeight: 21 },
+  heading: { fontSize: fontSizes.s24, fontFamily: fonts.bold, marginBottom: 12, color: '#1a1a1a' },
+  body: { fontSize: fontSizes.s15, color: '#555', marginBottom: 32, lineHeight: 21 },
   primary: { backgroundColor: '#881c1c', borderRadius: 10, paddingVertical: 16, alignItems: 'center' },
-  primaryText: { color: '#fff', fontSize: 17, fontWeight: '600' },
+  primaryText: { color: '#fff', fontSize: fontSizes.s17, fontFamily: fonts.semibold },
   link: { alignItems: 'center', marginTop: 20, minHeight: 24 },
-  linkText: { color: '#881c1c', fontSize: 15 },
+  linkText: { color: '#881c1c', fontSize: fontSizes.s15 },
 });

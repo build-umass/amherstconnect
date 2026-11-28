@@ -1,6 +1,13 @@
+import { Text } from '../AppText';
+import { fonts, fontSizes } from '../../constants/typography';
 import { Lucide } from '@react-native-vector-icons/lucide';
 import React from 'react';
-import { Alert, View, Text, TouchableOpacity, StyleSheet } from 'react-native';
+import {
+  Alert,
+  View,
+  TouchableOpacity,
+  StyleSheet,
+} from 'react-native';
 import type { Event } from '../../types/event';
 import { openDirections } from '../../utils/openDirections';
 
@@ -99,18 +106,18 @@ const styles = StyleSheet.create({
     marginBottom: 10,
   },
   category: {
-    fontSize: 11,
-    fontWeight: '700',
+    fontSize: fontSizes.s11,
+    fontFamily: fonts.bold,
     color: MAROON,
     textTransform: 'uppercase',
     letterSpacing: 0.4,
   },
-  closeBtn:  { fontSize: 18, color: '#aaa' },
-  title:     { fontSize: 19, fontWeight: '800', color: '#1A1A1A', marginBottom: 8 },
-  meta:      { fontSize: 12, color: '#555', marginBottom: 16, lineHeight: 18 },
+  closeBtn:  { fontSize: fontSizes.s18, color: '#aaa' },
+  title:     { fontSize: fontSizes.s19, fontFamily: fonts.extrabold, color: '#1A1A1A', marginBottom: 8 },
+  meta:      { fontSize: fontSizes.s12, color: '#555', marginBottom: 16, lineHeight: 18 },
   actions:   { flexDirection: 'row', gap: 12 },
   outlineBtn:     { flex: 1, borderWidth: 1.5, borderColor: MAROON, borderRadius: 14, paddingVertical: 13, alignItems: 'center' },
-  outlineBtnText: { color: MAROON, fontWeight: '700', fontSize: 14 },
+  outlineBtnText: { color: MAROON, fontFamily: fonts.bold, fontSize: fontSizes.s14 },
   solidBtn:       { flex: 1, backgroundColor: MAROON, borderRadius: 14, paddingVertical: 13, alignItems: 'center' },
-  solidBtnText:   { color: '#fff', fontWeight: '700', fontSize: 14 },
+  solidBtnText:   { color: '#fff', fontFamily: fonts.bold, fontSize: fontSizes.s14 },
 });

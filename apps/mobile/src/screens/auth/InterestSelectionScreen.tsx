@@ -1,7 +1,14 @@
+import { Text } from '../../components/AppText';
+import { fonts, fontSizes } from '../../constants/typography';
 import React, { useState } from 'react';
 import {
-  View, Text, StyleSheet, TouchableOpacity, Alert,
-  ActivityIndicator, Dimensions, ScrollView,
+  View,
+  StyleSheet,
+  TouchableOpacity,
+  Alert,
+  ActivityIndicator,
+  Dimensions,
+  ScrollView,
 } from 'react-native';
 import { useAuth } from '../../contexts/AuthContext';
 import { INTERESTS } from '../../constants/interests';
@@ -114,27 +121,27 @@ const styles = StyleSheet.create({
   },
 
   stepLabel: {
-    fontSize: 11,
-    fontWeight: '700',
+    fontSize: fontSizes.s11,
+    fontFamily: fonts.bold,
     letterSpacing: 1.2,
     color: '#881c1c',
     textTransform: 'uppercase',
     marginBottom: 12,
   },
   heading: {
-    fontSize: 30,
-    fontWeight: '800',
+    fontSize: fontSizes.s30,
+    fontFamily: fonts.extrabold,
     color: '#1a1a1a',
     marginBottom: 8,
   },
   sub: {
-    fontSize: 15,
+    fontSize: fontSizes.s15,
     color: '#555',
     marginBottom: 28,
   },
   count: {
     color: '#881c1c',
-    fontWeight: '700',
+    fontFamily: fonts.bold,
   },
 
   grid: {
@@ -163,11 +170,11 @@ const styles = StyleSheet.create({
     backgroundColor: '#881c1c',
   },
   chipEmoji: {
-    fontSize: 20,
+    fontSize: fontSizes.s20,
   },
   chipLabel: {
-    fontSize: 15,
-    fontWeight: '600',
+    fontSize: fontSizes.s15,
+    fontFamily: fonts.semibold,
     color: '#1a1a1a',
     flexShrink: 1,
   },
@@ -190,17 +197,17 @@ const styles = StyleSheet.create({
   },
   btnText: {
     color: '#fff',
-    fontSize: 17,
-    fontWeight: '700',
+    fontSize: fontSizes.s17,
+    fontFamily: fonts.bold,
   },
   skip: {
     textAlign: 'center',
     color: '#999',
-    fontSize: 15,
+    fontSize: fontSizes.s15,
   },
   footnote: {
     textAlign: 'center',
-    fontSize: 13,
+    fontSize: fontSizes.s13,
     color: '#888',
   },
 });

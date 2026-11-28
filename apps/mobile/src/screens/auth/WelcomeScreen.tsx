@@ -1,5 +1,11 @@
+import { Text } from '../../components/AppText';
+import { fonts, fontSizes } from '../../constants/typography';
 import React from 'react';
-import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
+import {
+  View,
+  StyleSheet,
+  TouchableOpacity,
+} from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { AuthStackParamList } from '../../types/navigation';
@@ -49,13 +55,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   title: {
-    fontSize: 32,
-    fontWeight: '700',
+    fontSize: fontSizes.s32,
+    fontFamily: fonts.bold,
     color: '#881c1c',
     marginBottom: 12,
   },
   subtitle: {
-    fontSize: 16,
+    fontSize: fontSizes.s16,
     color: '#666',
     textAlign: 'center',
     lineHeight: 24,
@@ -71,8 +77,8 @@ const styles = StyleSheet.create({
   },
   primaryButtonText: {
     color: '#fff',
-    fontSize: 18,
-    fontWeight: '600',
+    fontSize: fontSizes.s18,
+    fontFamily: fonts.semibold,
   },
   secondaryButton: {
     alignItems: 'center',
@@ -80,6 +86,6 @@ const styles = StyleSheet.create({
   },
   secondaryButtonText: {
     color: '#881c1c',
-    fontSize: 15,
+    fontSize: fontSizes.s15,
   },
 });

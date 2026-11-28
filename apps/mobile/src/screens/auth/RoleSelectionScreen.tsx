@@ -1,5 +1,11 @@
+import { Text } from '../../components/AppText';
+import { fonts, fontSizes } from '../../constants/typography';
 import React, { useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
+import {
+  View,
+  StyleSheet,
+  TouchableOpacity,
+} from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { AuthStackParamList } from '../../types/navigation';
@@ -72,13 +78,13 @@ const styles = StyleSheet.create({
     paddingTop: 60,
   },
   heading: {
-    fontSize: 24,
-    fontWeight: '700',
+    fontSize: fontSizes.s24,
+    fontFamily: fonts.bold,
     color: '#1a1a1a',
     marginBottom: 8,
   },
   subheading: {
-    fontSize: 15,
+    fontSize: fontSizes.s15,
     color: '#666',
     marginBottom: 32,
   },
@@ -96,8 +102,8 @@ const styles = StyleSheet.create({
     backgroundColor: '#fdf2f2',
   },
   cardLabel: {
-    fontSize: 17,
-    fontWeight: '600',
+    fontSize: fontSizes.s17,
+    fontFamily: fonts.semibold,
     color: '#1a1a1a',
     marginBottom: 4,
   },
@@ -105,7 +111,7 @@ const styles = StyleSheet.create({
     color: '#881c1c',
   },
   cardDesc: {
-    fontSize: 13,
+    fontSize: fontSizes.s13,
     color: '#888',
   },
   cardDescSelected: {
@@ -123,7 +129,7 @@ const styles = StyleSheet.create({
   },
   continueButtonText: {
     color: '#fff',
-    fontSize: 18,
-    fontWeight: '600',
+    fontSize: fontSizes.s18,
+    fontFamily: fonts.semibold,
   },
 });
