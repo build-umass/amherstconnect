@@ -89,7 +89,6 @@ export default function OrganizerApplicationScreen() {
         <View style={styles.privateContact}>
           <Text style={styles.label}>Private contact email</Text>
           <Text style={styles.privateEmail}>{user?.email ?? 'No email on this account'}</Text>
-          <Text style={styles.helper}>This comes from your signed-in account and is shared with reviewers only.</Text>
         </View>
 
         <Text style={styles.label}>Organization type</Text>
@@ -117,7 +116,7 @@ export default function OrganizerApplicationScreen() {
         {field('Affiliation link', 'affiliationUrl', 'https://example.edu/organization', false, undefined, 'url')}
         <Text style={styles.helper}>Use a public HTTPS page that helps us verify your affiliation.</Text>
         {field('Amherst address (optional)', 'amherstAddress', 'Street address or Amherst location')}
-        {field('About your organization', 'about', 'What should students know about you?', true, 500)}
+        {field('About your organization', 'about', 'What should users know about you?', true, 500)}
         <Text style={styles.label}>What do you plan to post?</Text>
         {(['plansEvents', 'plansDeals'] as const).map(name => (
           <TouchableOpacity key={name} accessibilityRole="checkbox" accessibilityLabel={name === 'plansEvents' ? 'Events' : 'Deals'}
@@ -156,7 +155,6 @@ export default function OrganizerApplicationScreen() {
         <TouchableOpacity style={styles.primary} onPress={submit} disabled={submitting}>
           {submitting ? <ActivityIndicator color="#fff" /> : <Text style={styles.primaryText}>Submit application</Text>}
         </TouchableOpacity>
-        <Text style={styles.fixtureNote}>Applications are shown with sample review status until the organizer application service is connected.</Text>
       </ScrollView>
     </KeyboardAvoidingView>
   );
@@ -189,5 +187,4 @@ const styles = StyleSheet.create({
   termsText: { color: '#444', flex: 1, fontSize: 14, lineHeight: 20 },
   primary: { alignItems: 'center', backgroundColor: '#881c1c', borderRadius: 10, marginTop: 24, minHeight: 50, justifyContent: 'center' },
   primaryText: { color: '#fff', fontSize: 16, fontWeight: '600' },
-  fixtureNote: { color: '#777', fontSize: 12, lineHeight: 18, marginTop: 12, textAlign: 'center' },
 });

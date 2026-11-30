@@ -75,3 +75,32 @@ test('offline restart restores only a completed profile for the restored session
   const revoked = Object.assign(new Error('Revoked'), { code: 'session_not_found' });
   await assert.rejects(loadProfileForHome({ ...opts, load: async () => { throw revoked; } }), revoked);
 });
+
+
+test('offline profile restoration preserves current roles and normalizes legacy roles', async () => {
+  for (const role of ['user', 'organizer', 'student', 'faculty_staff', 'alumni', 'local_resident']) {
+    const storage = memoryStorage();
+    const profile = {
+      id: 'account', displayName: 'Riley', avatarUrl: null, role,
+      interests: [], notificationPrefs: { newEvents: true, savedReminders: false },
+      onboardingComplete: true, createdAt: '2026-11-11', updatedAt: '2026-11-11',
+    };
+    const opts = { storage, accountId: 'account', offline: async () => true };
+    await loadProfileForHome({ ...opts, load: async () => profile });
+    const restored = await loadProfileForHome({ ...opts, load: async () => { throw new Error('Offline'); } });
+    assert.deepEqual(restored, { ...profile, role: role === 'organizer' ? 'organizer' : 'user' });
+    await assert.rejects(loadProfileForHome({ ...opts, accountId: 'another-account',
+      load: async () => { throw new Error('Offline'); } }), /Offline/);
+  }
+});
+
+test('offline profile restoration refuses an unknown role', async () => {
+  const storage = memoryStorage();
+  storage.entries.set('amherst.home-profile.v1:account', JSON.stringify({
+    id: 'account', displayName: 'Riley', avatarUrl: null, role: 'reviewer',
+    interests: [], notificationPrefs: { newEvents: true, savedReminders: false },
+    onboardingComplete: true, createdAt: '2026-11-11', updatedAt: '2026-11-11',
+  }));
+  await assert.rejects(loadProfileForHome({ accountId: 'account', storage,
+    offline: async () => true, load: async () => { throw new Error('Offline'); } }), /Offline/);
+});
