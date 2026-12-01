@@ -192,7 +192,7 @@ const dealFields = {
 const dealEdit = (listingId, overrides = {}) => ({ ...dealFields, listingId, ...overrides });
 
 test('updateDeal replaces the stored deal and keeps its request key and slot', async () => {
-  const repo = createFixtureListingRepository({ delayMs: 0 });
+  const repo = createFixtureListingRepository({ delayMs: 0, now: NOW });
   const posted = await repo.publishDeal({ ...dealFields, requestKey: 'd1' });
   const result = await repo.updateDeal(dealEdit(posted.listingId, { title: 'New title', terms: 'New terms', eligibilityNote: 'Seniors' }));
   assert.deepEqual(result, { ok: true, listingId: posted.listingId, remainingThisWeek: 1 });
@@ -210,7 +210,7 @@ test('updateDeal replaces the stored deal and keeps its request key and slot', a
 });
 
 test('updateDeal refuses other organizers, unknown ids, events and withdrawn deals', async () => {
-  const repo = createFixtureListingRepository({ delayMs: 0, remainingThisWeek: 3 });
+  const repo = createFixtureListingRepository({ delayMs: 0, now: NOW, remainingThisWeek: 3 });
   const deal = await repo.publishDeal({ ...dealFields, requestKey: 'd1' });
   const posted = await repo.publishEvent(event('k1'));
   assert.equal((await repo.updateDeal(dealEdit(deal.listingId, { organizerId: 'someone-else' }))).code, 'not_member');
@@ -221,13 +221,16 @@ test('updateDeal refuses other organizers, unknown ids, events and withdrawn dea
 });
 
 test('a simulated error fails updateDeal without changing anything', async () => {
-  const repo = createFixtureListingRepository({ delayMs: 0 });
+  const repo = createFixtureListingRepository({ delayMs: 0, now: NOW });
   const deal = await repo.publishDeal({ ...dealFields, requestKey: 'd1' });
-  for (const code of ['organizer_content_disabled', 'posting_revoked', 'validation', 'network']) {
+  for (const code of ['organizer_content_disabled', 'posting_revoked', 'validation', 'network', 'unknown']) {
     repo.simulateError(code);
     assert.equal((await repo.updateDeal(dealEdit(deal.listingId, { title: 'X' }))).code, code);
   }
   assert.equal(repo.published[0].input.title, '10% off');
+  // The cap never applies to an edit.
+  repo.simulateError('weekly_cap_reached');
+  assert.equal((await repo.updateDeal(dealEdit(deal.listingId, { title: 'Y' }))).ok, true);
 });
 
 test('withdrawListing gives the slot back once and is safe to repeat', async () => {
