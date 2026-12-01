@@ -138,3 +138,156 @@ test('fixture venue IDs match supabase/seed.sql', () => {
   const seed = readFileSync(new URL('../../../supabase/seed.sql', import.meta.url), 'utf8');
   for (const v of FIXTURE_VENUES) assert.ok(seed.includes(`'${v.id}', '${v.name}'`), v.name);
 });
+
+// ---------------------------------------------------------------------------
+// update, withdraw, list
+
+const { requestKey: _unused, ...editFields } = event('unused');
+const edit = (listingId, overrides = {}) => ({ ...editFields, listingId, ...overrides });
+const withdrawal = (listingId, overrides = {}) => ({
+  organizerId: FIXTURE_ORGANIZER_ID,
+  listingType: 'event',
+  listingId,
+  ...overrides,
+});
+
+test('updateEvent replaces the stored listing and keeps its request key and slot', async () => {
+  const repo = createFixtureListingRepository({ delayMs: 0 });
+  const posted = await repo.publishEvent(event('k1'));
+  const result = await repo.updateEvent(edit(posted.listingId, { title: 'New title', categoryIds: [FIXTURE_CATEGORIES[2].id] }));
+  assert.deepEqual(result, { ok: true, listingId: posted.listingId, remainingThisWeek: 1 });
+  assert.equal(repo.published.length, 1);
+  assert.equal(repo.published[0].input.title, 'New title');
+  assert.equal(repo.published[0].input.requestKey, 'k1');
+  // Replaying the original publish still answers with the original result.
+  assert.deepEqual(await repo.publishEvent(event('k1')), posted);
+});
+
+test('updateEvent refuses other organizers, unknown ids, deals and withdrawn listings', async () => {
+  const repo = createFixtureListingRepository({ delayMs: 0 });
+  const posted = await repo.publishEvent(event('k1'));
+  const deal = await repo.publishDeal({ ...event('k2'), categoryId: 'c', validFrom: 'a', validUntil: 'b', terms: 't', eligibilityNote: null });
+  assert.equal((await repo.updateEvent(edit(posted.listingId, { organizerId: 'someone-else' }))).code, 'not_member');
+  assert.equal((await repo.updateEvent(edit('f1000000-0000-4000-8000-0000000000ff'))).code, 'not_found');
+  assert.equal((await repo.updateEvent(edit(deal.listingId))).code, 'not_found');
+  await repo.withdrawListing(withdrawal(posted.listingId));
+  assert.equal((await repo.updateEvent(edit(posted.listingId))).code, 'not_editable');
+});
+
+test('withdrawListing gives the slot back once and is safe to repeat', async () => {
+  const repo = createFixtureListingRepository({ delayMs: 0 });
+  const posted = await repo.publishEvent(event('k1'));
+  assert.equal(posted.remainingThisWeek, 1);
+  const first = await repo.withdrawListing(withdrawal(posted.listingId));
+  assert.deepEqual(first, { ok: true, listingId: posted.listingId, remainingThisWeek: 2 });
+  const again = await repo.withdrawListing(withdrawal(posted.listingId));
+  assert.equal(again.ok, true);
+  assert.equal(again.remainingThisWeek, 2);
+  assert.equal((await repo.getPublishingContext(FIXTURE_ORGANIZER_ID)).remainingThisWeek, 2);
+});
+
+test('withdrawListing never goes above the weekly cap', async () => {
+  const repo = createFixtureListingRepository({ delayMs: 0, weeklyCap: 3, remainingThisWeek: 3 });
+  const posted = await repo.publishEvent(event('k1'));
+  await repo.publishEvent(event('k2'));
+  await repo.withdrawListing(withdrawal(posted.listingId));
+  assert.equal((await repo.getPublishingContext(FIXTURE_ORGANIZER_ID)).remainingThisWeek, 2);
+});
+
+test('withdrawListing refuses other organizers, unknown ids and a mismatched type', async () => {
+  const repo = createFixtureListingRepository({ delayMs: 0 });
+  const posted = await repo.publishEvent(event('k1'));
+  assert.equal((await repo.withdrawListing(withdrawal(posted.listingId, { organizerId: 'someone-else' }))).code, 'not_member');
+  assert.equal((await repo.withdrawListing(withdrawal('f1000000-0000-4000-8000-0000000000ff'))).code, 'not_found');
+  assert.equal((await repo.withdrawListing(withdrawal(posted.listingId, { listingType: 'deal' }))).code, 'not_found');
+});
+
+test('a simulated error fails update and withdraw without changing anything', async () => {
+  const repo = createFixtureListingRepository({ delayMs: 0 });
+  const posted = await repo.publishEvent(event('k1'));
+  repo.simulateError('organizer_content_disabled');
+  assert.equal((await repo.updateEvent(edit(posted.listingId, { title: 'X' }))).code, 'organizer_content_disabled');
+  assert.equal((await repo.withdrawListing(withdrawal(posted.listingId))).code, 'organizer_content_disabled');
+  assert.equal(repo.published[0].input.title, 'Author reading');
+  assert.equal((await repo.getPublishingContext(FIXTURE_ORGANIZER_ID)).remainingThisWeek, 1);
+});
+
+test('listMyListings shows live listings first, then by start time, with withdrawn status', async () => {
+  const repo = createFixtureListingRepository({ delayMs: 0, remainingThisWeek: 3 });
+  const early = await repo.publishEvent(event('k1', { title: 'Early', startsAt: '2026-12-05T23:00:00.000Z' }));
+  const late = await repo.publishEvent(event('k2', { title: 'Late', startsAt: '2026-12-20T23:00:00.000Z', location: { venueId: FIXTURE_VENUES[5].id, streetAddress: null } }));
+  const gone = await repo.publishEvent(event('k3', { title: 'Gone', startsAt: '2026-12-30T23:00:00.000Z' }));
+  await repo.withdrawListing(withdrawal(gone.listingId));
+
+  const listings = await repo.listMyListings(FIXTURE_ORGANIZER_ID);
+  assert.deepEqual(listings.map((l) => l.title), ['Late', 'Early', 'Gone']);
+  assert.deepEqual(listings.map((l) => l.status), ['live', 'live', 'withdrawn']);
+  assert.deepEqual(listings.map((l) => l.canEdit), [true, true, false]);
+  assert.deepEqual(listings.map((l) => l.canWithdraw), [true, true, false]);
+  assert.equal(listings[0].listingId, late.listingId);
+  assert.equal(listings[1].listingId, early.listingId);
+  assert.deepEqual(listings[0].location, { venueId: FIXTURE_VENUES[5].id, venueName: 'Jones Library', streetAddress: null });
+  assert.deepEqual(listings[1].location, { venueId: null, venueName: null, streetAddress: '1 Main St, Amherst' });
+  assert.deepEqual(listings[0].categoryIds, [FIXTURE_CATEGORIES[0].id]);
+  assert.equal(listings[2].removalReason, null);
+  assert.ok(listings[2].statusChangedAt);
+  assert.equal(listings[0].statusChangedAt, null);
+  assert.equal(listings[0].saveCount, 0);
+});
+
+test('listMyListings reflects edits and returns copies', async () => {
+  const repo = createFixtureListingRepository({ delayMs: 0 });
+  const posted = await repo.publishEvent(event('k1'));
+  await repo.updateEvent(edit(posted.listingId, { title: 'Renamed', endsAt: '2026-12-06T01:00:00.000Z' }));
+  const [listing] = await repo.listMyListings(FIXTURE_ORGANIZER_ID);
+  assert.equal(listing.title, 'Renamed');
+  assert.equal(listing.endsAt, '2026-12-06T01:00:00.000Z');
+  listing.categoryIds.push('x');
+  assert.deepEqual((await repo.listMyListings(FIXTURE_ORGANIZER_ID))[0].categoryIds, [FIXTURE_CATEGORIES[0].id]);
+});
+
+test('listMyListings throws for a non-member organizer and for simulated network/unknown errors', async () => {
+  const repo = createFixtureListingRepository({ delayMs: 0 });
+  await repo.publishEvent(event('k1'));
+  await assert.rejects(repo.listMyListings('someone-else'), /Could not load your listings/);
+  for (const code of ['network', 'unknown']) {
+    repo.simulateError(code);
+    await assert.rejects(repo.listMyListings(FIXTURE_ORGANIZER_ID), /Could not load your listings/);
+  }
+  repo.simulateError(null);
+  assert.equal((await repo.listMyListings(FIXTURE_ORGANIZER_ID)).length, 1);
+});
+
+test('listMyListings turns off canEdit/canWithdraw to match simulated server blocks', async () => {
+  const repo = createFixtureListingRepository({ delayMs: 0 });
+  await repo.publishEvent(event('k1'));
+  repo.simulateError('organizer_content_disabled');
+  let [listing] = await repo.listMyListings(FIXTURE_ORGANIZER_ID);
+  assert.equal(listing.canEdit, false);
+  assert.equal(listing.canWithdraw, true);
+  repo.simulateError('posting_revoked');
+  [listing] = await repo.listMyListings(FIXTURE_ORGANIZER_ID);
+  assert.equal(listing.canEdit, false);
+  assert.equal(listing.canWithdraw, false);
+  repo.simulateError('weekly_cap_reached');
+  [listing] = await repo.listMyListings(FIXTURE_ORGANIZER_ID);
+  assert.equal(listing.canEdit, true);
+  assert.equal(listing.canWithdraw, true);
+});
+
+test('a deal in the fixture list carries its deal-only fields', async () => {
+  const repo = createFixtureListingRepository({ delayMs: 0 });
+  await repo.publishDeal({
+    ...event('d1'),
+    categoryId: FIXTURE_CATEGORIES[1].id,
+    validFrom: '2026-12-01T05:00:00.000Z',
+    validUntil: '2026-12-31T05:00:00.000Z',
+    terms: 'Show a student ID.',
+    eligibilityNote: null,
+  });
+  const [deal] = await repo.listMyListings(FIXTURE_ORGANIZER_ID);
+  assert.equal(deal.listingType, 'deal');
+  assert.equal(deal.terms, 'Show a student ID.');
+  assert.equal(deal.categoryId, FIXTURE_CATEGORIES[1].id);
+  assert.deepEqual(deal.categoryIds, [FIXTURE_CATEGORIES[1].id]);
+});

@@ -52,12 +52,23 @@ export interface PublishDealInput extends PublishListingBase {
   eligibilityNote: string | null;
 }
 
+/** Edits keep everything except the request key; `listingId` says which listing. */
+export type UpdateEventInput = Omit<PublishEventInput, 'requestKey'> & { listingId: CanonicalId };
+
+export interface WithdrawListingInput {
+  organizerId: CanonicalId;
+  listingType: ListingType;
+  listingId: CanonicalId;
+}
+
 export const LISTING_ERROR_CODES = [
   'validation',
   'weekly_cap_reached',
   'posting_revoked',
   'organizer_content_disabled',
   'not_member',
+  'not_found',
+  'not_editable',
   'network',
   'unknown',
 ] as const;
@@ -73,6 +84,38 @@ export type PublishResult =
       /** Keyed by input field name, e.g. `title` or `startsAt`. */
       fieldErrors?: Partial<Record<string, string>>;
     };
+
+/** API names: `live` is `events.status = 'published'`. */
+export type ListingStatus = 'live' | 'withdrawn' | 'removed' | 'expired';
+
+/** One row of list_my_organizer_listings. Deal-only fields are set from 2.3 on. */
+export interface OrganizerListing {
+  listingType: ListingType;
+  listingId: CanonicalId;
+  status: ListingStatus;
+  title: string;
+  description: string;
+  listingUrl: string | null;
+  /** Primary category first. */
+  categoryIds: CanonicalId[];
+  startsAt: UtcIsoTimestamp;
+  endsAt: UtcIsoTimestamp | null;
+  location: { venueId: CanonicalId | null; venueName: string | null; streetAddress: string | null };
+  publishedAt: UtcIsoTimestamp;
+  updatedAt: UtcIsoTimestamp;
+  statusChangedAt: UtcIsoTimestamp | null;
+  /** Only set when a reviewer removed the listing. */
+  removalReason: string | null;
+  canEdit: boolean;
+  canWithdraw: boolean;
+  /** Students who saved this listing. */
+  saveCount: number;
+  validFrom?: UtcIsoTimestamp;
+  validUntil?: UtcIsoTimestamp;
+  terms?: string;
+  eligibilityNote?: string | null;
+  categoryId?: CanonicalId;
+}
 
 export interface PublishingContext {
   organizerId: CanonicalId;

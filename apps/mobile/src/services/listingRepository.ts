@@ -6,11 +6,14 @@
 import type {
   CategoryOption,
   ListingErrorCode,
+  OrganizerListing,
   PublishDealInput,
   PublishEventInput,
   PublishResult,
   PublishingContext,
+  UpdateEventInput,
   VenueOption,
+  WithdrawListingInput,
 } from '../types/listing';
 
 export interface ListingRepository {
@@ -19,6 +22,10 @@ export interface ListingRepository {
   getPublishingContext(organizerId: string): Promise<PublishingContext>;
   publishEvent(input: PublishEventInput): Promise<PublishResult>;
   publishDeal(input: PublishDealInput): Promise<PublishResult>;
+  updateEvent(input: UpdateEventInput): Promise<PublishResult>;
+  /** Withdrawing twice is fine. A same-week listing gives its slot back. */
+  withdrawListing(input: WithdrawListingInput): Promise<PublishResult>;
+  listMyListings(organizerId: string): Promise<OrganizerListing[]>;
 }
 
 // ---------------------------------------------------------------------------
@@ -60,6 +67,8 @@ const FIXTURE_ERRORS: Record<ListingErrorCode, Extract<PublishResult, { ok: fals
   posting_revoked: { ok: false, code: 'posting_revoked', message: 'Posting access revoked' },
   organizer_content_disabled: { ok: false, code: 'organizer_content_disabled', message: 'Organizer content is off' },
   not_member: { ok: false, code: 'not_member', message: 'Not a member of this organizer' },
+  not_found: { ok: false, code: 'not_found', message: "We couldn't find that listing." },
+  not_editable: { ok: false, code: 'not_editable', message: "This listing can't be edited." },
   network: { ok: false, code: 'network', message: 'Network request failed' },
   unknown: { ok: false, code: 'unknown', message: 'Unexpected error' },
 };
@@ -88,6 +97,8 @@ export function createFixtureListingRepository(options: FixtureOptions = {}): Fi
   let nextId = 1;
   const published: { type: 'event' | 'deal'; listingId: string; input: PublishEventInput | PublishDealInput }[] = [];
   const byRequestKey = new Map<string, PublishResult>();
+  const withdrawn = new Set<string>();
+  const times = new Map<string, { publishedAt: string; updatedAt: string; withdrawnAt: string | null }>();
 
   const wait = () => (delayMs > 0 ? new Promise<void>((resolve) => setTimeout(resolve, delayMs)) : Promise.resolve());
 
@@ -102,9 +113,59 @@ export function createFixtureListingRepository(options: FixtureOptions = {}): Fi
     remaining -= 1;
     const listingId = `f1000000-0000-4000-8000-${String(nextId++).padStart(12, '0')}`;
     published.push({ type, listingId, input });
+    const now = new Date().toISOString();
+    times.set(listingId, { publishedAt: now, updatedAt: now, withdrawnAt: null });
     const result: PublishResult = { ok: true, listingId, remainingThisWeek: remaining };
     byRequestKey.set(input.requestKey, result);
     return result;
+  }
+
+  /** The listing this organizer may change, or the error to return. */
+  function findOwn(organizerId: string, listingId: string) {
+    if (simulated) return FIXTURE_ERRORS[simulated];
+    if (organizerId !== FIXTURE_ORGANIZER_ID) return FIXTURE_ERRORS.not_member;
+    const index = published.findIndex((p) => p.listingId === listingId);
+    return index < 0 ? FIXTURE_ERRORS.not_found : index;
+  }
+
+  function toListing(entry: (typeof published)[number]): OrganizerListing {
+    const { input } = entry;
+    const deal = entry.type === 'deal' ? (input as PublishDealInput) : null;
+    const event = entry.type === 'event' ? (input as PublishEventInput) : null;
+    const time = times.get(entry.listingId)!;
+    const venue = FIXTURE_VENUES.find((v) => v.id === input.location.venueId);
+    const isLive = !withdrawn.has(entry.listingId);
+    const listing: OrganizerListing = {
+      listingType: entry.type,
+      listingId: entry.listingId,
+      status: isLive ? 'live' : 'withdrawn',
+      title: input.title,
+      description: input.description,
+      listingUrl: input.listingUrl,
+      categoryIds: event ? [...event.categoryIds] : [deal!.categoryId],
+      startsAt: event ? event.startsAt : deal!.validFrom,
+      endsAt: event ? event.endsAt : deal!.validUntil,
+      location: {
+        venueId: input.location.venueId,
+        venueName: venue?.name ?? null,
+        streetAddress: input.location.streetAddress,
+      },
+      publishedAt: time.publishedAt,
+      updatedAt: time.updatedAt,
+      statusChangedAt: time.withdrawnAt,
+      removalReason: null,
+      canEdit: isLive && simulated !== 'organizer_content_disabled' && simulated !== 'posting_revoked',
+      canWithdraw: isLive && simulated !== 'posting_revoked',
+      saveCount: 0,
+    };
+    if (deal) {
+      listing.validFrom = deal.validFrom;
+      listing.validUntil = deal.validUntil;
+      listing.terms = deal.terms;
+      listing.eligibilityNote = deal.eligibilityNote;
+      listing.categoryId = deal.categoryId;
+    }
+    return listing;
   }
 
   return {
@@ -130,6 +191,47 @@ export function createFixtureListingRepository(options: FixtureOptions = {}): Fi
     },
     publishEvent: (input) => publish('event', input),
     publishDeal: (input) => publish('deal', input),
+    async updateEvent(input) {
+      await wait();
+      const index = findOwn(input.organizerId, input.listingId);
+      if (typeof index !== 'number') return index;
+      const entry = published[index];
+      if (entry.type !== 'event') return FIXTURE_ERRORS.not_found;
+      if (withdrawn.has(entry.listingId)) return FIXTURE_ERRORS.not_editable;
+      const { listingId, ...fields } = input;
+      published[index] = { ...entry, input: { ...fields, requestKey: entry.input.requestKey } };
+      times.get(listingId)!.updatedAt = new Date().toISOString();
+      return { ok: true, listingId, remainingThisWeek: remaining };
+    },
+    async withdrawListing(input) {
+      await wait();
+      const index = findOwn(input.organizerId, input.listingId);
+      if (typeof index !== 'number') return index;
+      const entry = published[index];
+      if (entry.type !== input.listingType) return FIXTURE_ERRORS.not_found;
+      if (!withdrawn.has(entry.listingId)) {
+        withdrawn.add(entry.listingId);
+        remaining = Math.min(remaining + 1, weeklyCap);
+        const now = new Date().toISOString();
+        Object.assign(times.get(entry.listingId)!, { updatedAt: now, withdrawnAt: now });
+      }
+      return { ok: true, listingId: entry.listingId, remainingThisWeek: remaining };
+    },
+    async listMyListings(organizerId) {
+      await wait();
+      // The server raises for a non-member, and reads throw on a network error.
+      // A plain Error: this module can't import ListingQueryError at runtime
+      // (supabaseListingRepository imports its types), and screens only need a throw.
+      if (simulated === 'network' || simulated === 'unknown') {
+        throw new Error(`Could not load your listings: ${FIXTURE_ERRORS[simulated].message}`);
+      }
+      if (organizerId !== FIXTURE_ORGANIZER_ID) {
+        throw new Error('Could not load your listings: not a member of this organizer');
+      }
+      const listings = published.map(toListing);
+      const rank = (l: OrganizerListing) => (l.status === 'live' ? 0 : 1);
+      return listings.sort((a, b) => rank(a) - rank(b) || b.startsAt.localeCompare(a.startsAt));
+    },
     simulateError(code) {
       simulated = code;
     },

@@ -17,6 +17,8 @@ const ERROR_CODES = [
   'posting_revoked',
   'organizer_content_disabled',
   'not_member',
+  'not_found',
+  'not_editable',
   'network',
   'unknown',
 ];
@@ -59,6 +61,32 @@ function fakeRpc(response) {
   };
   return { rpc, calls };
 }
+
+const updateInput = (overrides = {}) => {
+  const { requestKey: _ignored, ...rest } = eventInput();
+  return { ...rest, listingId: LISTING_ID, ...overrides };
+};
+
+const listingRow = (overrides = {}) => ({
+  listingType: 'event',
+  listingId: LISTING_ID,
+  status: 'live',
+  title: 'Author reading',
+  description: 'Meet a local author.',
+  listingUrl: 'https://example.com/reading',
+  categoryIds: [CATEGORY_ID],
+  startsAt: '2026-12-05T23:00:00+00:00',
+  endsAt: null,
+  location: { venueId: VENUE_ID, venueName: 'Jones Library', streetAddress: null },
+  publishedAt: '2026-11-30T15:00:00+00:00',
+  updatedAt: '2026-11-30T16:00:00+00:00',
+  statusChangedAt: null,
+  removalReason: null,
+  canEdit: true,
+  canWithdraw: true,
+  saveCount: 4,
+  ...overrides,
+});
 
 const ok = (data) => ({ data, error: null });
 const failed = (error) => ({ data: null, error });
@@ -107,7 +135,7 @@ test('toPublishResult keeps string field errors and drops the rest', () => {
 });
 
 test('toPublishResult turns an unknown or missing error code into unknown', () => {
-  for (const code of ['not_found', 'toString', '', 7, null, undefined]) {
+  for (const code of ['no_such_code', 'toString', '', 7, null, undefined]) {
     const result = toPublishResult({ ok: false, code, message: 'm' }, null);
     assert.equal(result.ok, false);
     assert.equal(result.code, 'unknown');
@@ -204,7 +232,7 @@ test('publishEvent passes every server error code through, including field error
 });
 
 test('publishEvent maps an unknown server code to unknown', async () => {
-  const repo = createSupabaseListingRepository(fakeRpc(ok({ ok: false, code: 'not_found', message: 'gone' })).rpc);
+  const repo = createSupabaseListingRepository(fakeRpc(ok({ ok: false, code: 'no_such_code', message: 'gone' })).rpc);
   const result = await repo.publishEvent(eventInput());
   assert.equal(result.ok, false);
   assert.equal(result.code, 'unknown');
@@ -383,15 +411,194 @@ test('every repository function works when detached from the object', async () =
         return ok([{ id: VENUE_ID, name: 'Jones Library', address_line_1: null }]);
       case 'organizer_publishing_context':
         return ok({ organizerId: ORG_ID, organizerName: 'Sample Bookshop', weeklyCap: 3, remainingThisWeek: 3 });
+      case 'list_my_organizer_listings':
+        return ok([listingRow()]);
       default:
         return ok({ ok: true, listingId: LISTING_ID, remainingThisWeek: 2 });
     }
   });
-  const { listCategories, searchVenues, getPublishingContext, publishEvent, publishDeal } =
-    createSupabaseListingRepository(rpc);
+  const {
+    listCategories,
+    searchVenues,
+    getPublishingContext,
+    publishEvent,
+    publishDeal,
+    updateEvent,
+    withdrawListing,
+    listMyListings,
+  } = createSupabaseListingRepository(rpc);
   assert.equal((await listCategories()).length, 1);
   assert.equal((await searchVenues('jones')).length, 1);
   assert.equal((await getPublishingContext(ORG_ID)).remainingThisWeek, 3);
   assert.equal((await publishEvent(eventInput())).ok, true);
   assert.equal((await publishDeal(dealInput())).ok, true);
+  assert.equal((await updateEvent(updateInput())).ok, true);
+  assert.equal((await withdrawListing({ organizerId: ORG_ID, listingType: 'event', listingId: LISTING_ID })).ok, true);
+  assert.equal((await listMyListings(ORG_ID)).length, 1);
+});
+
+// ---------------------------------------------------------------------------
+// updateEvent / withdrawListing
+
+test('updateEvent calls update_organizer_event with the input as p_input', async () => {
+  const { rpc, calls } = fakeRpc(ok({ ok: true, listingId: LISTING_ID, remainingThisWeek: 1 }));
+  const input = updateInput();
+  const result = await createSupabaseListingRepository(rpc).updateEvent(input);
+  assert.deepEqual(result, { ok: true, listingId: LISTING_ID, remainingThisWeek: 1 });
+  assert.deepEqual(calls, [{ fn: 'update_organizer_event', args: { p_input: input } }]);
+});
+
+test('withdrawListing calls withdraw_organizer_listing with the input as p_input', async () => {
+  const { rpc, calls } = fakeRpc(ok({ ok: true, listingId: LISTING_ID, remainingThisWeek: 3 }));
+  const input = { organizerId: ORG_ID, listingType: 'event', listingId: LISTING_ID };
+  const result = await createSupabaseListingRepository(rpc).withdrawListing(input);
+  assert.deepEqual(result, { ok: true, listingId: LISTING_ID, remainingThisWeek: 3 });
+  assert.deepEqual(calls, [{ fn: 'withdraw_organizer_listing', args: { p_input: input } }]);
+});
+
+test('update and withdraw pass not_found, not_editable and field errors through', async () => {
+  for (const code of ['not_found', 'not_editable', 'validation', 'posting_revoked', 'organizer_content_disabled']) {
+    const body = { ok: false, code, message: `msg ${code}`, fieldErrors: { title: 'Bad title' } };
+    const repo = createSupabaseListingRepository(fakeRpc(ok(body)).rpc);
+    const expected = { ok: false, code, message: `msg ${code}`, fieldErrors: { title: 'Bad title' } };
+    assert.deepEqual(await repo.updateEvent(updateInput()), expected);
+    assert.deepEqual(
+      await repo.withdrawListing({ organizerId: ORG_ID, listingType: 'deal', listingId: LISTING_ID }),
+      expected,
+    );
+  }
+});
+
+test('update and withdraw never throw: errors, malformed data and rejected calls become results', async () => {
+  const withdrawInput = { organizerId: ORG_ID, listingType: 'event', listingId: LISTING_ID };
+  const cases = [
+    [() => failed({ message: 'boom' }), 'unknown'],
+    [() => failed({ message: 'TypeError: Failed to fetch' }), 'network'],
+    [() => ok({ ok: true }), 'unknown'],
+    [() => ok(null), 'unknown'],
+    [() => ({ data: null, error: null, status: 0 }), 'network'],
+    [() => {
+      throw new TypeError('Network request failed');
+    }, 'network'],
+    [() => Promise.reject(new Error('weird')), 'unknown'],
+  ];
+  for (const [respond, code] of cases) {
+    const repo = createSupabaseListingRepository(fakeRpc(respond).rpc);
+    assert.equal((await repo.updateEvent(updateInput())).code, code);
+    assert.equal((await repo.withdrawListing(withdrawInput)).code, code);
+  }
+});
+
+// ---------------------------------------------------------------------------
+// listMyListings
+
+test('listMyListings sends p_organizer_id and maps rows', async () => {
+  const { rpc, calls } = fakeRpc(ok([listingRow()]));
+  const listings = await createSupabaseListingRepository(rpc).listMyListings(ORG_ID);
+  assert.deepEqual(calls, [{ fn: 'list_my_organizer_listings', args: { p_organizer_id: ORG_ID } }]);
+  assert.deepEqual(listings, [listingRow()]);
+});
+
+test('listMyListings returns an empty array for an empty list', async () => {
+  const repo = createSupabaseListingRepository(fakeRpc(ok([])).rpc);
+  assert.deepEqual(await repo.listMyListings(ORG_ID), []);
+});
+
+test('listMyListings maps every status and keeps a removal reason', async () => {
+  const rows = ['live', 'withdrawn', 'removed', 'expired'].map((status, i) =>
+    listingRow({
+      status,
+      listingId: `11111111-2222-4333-8444-55555555555${i}`,
+      removalReason: status === 'removed' ? 'Spam' : null,
+      statusChangedAt: status === 'live' ? null : '2026-11-30T17:00:00+00:00',
+      canEdit: status === 'live',
+      canWithdraw: status === 'live',
+    }),
+  );
+  const listings = await createSupabaseListingRepository(fakeRpc(ok(rows)).rpc).listMyListings(ORG_ID);
+  assert.deepEqual(listings.map((l) => l.status), ['live', 'withdrawn', 'removed', 'expired']);
+  assert.equal(listings[2].removalReason, 'Spam');
+  assert.equal(listings[1].removalReason, null);
+  assert.equal(listings[1].statusChangedAt, '2026-11-30T17:00:00+00:00');
+});
+
+test('listMyListings softens optional values: blanks and bad types become null', async () => {
+  const row = listingRow({
+    listingUrl: '',
+    endsAt: 'not a date',
+    statusChangedAt: 5,
+    removalReason: '',
+    location: { venueId: 'nope', venueName: 7, streetAddress: '1 Main St, Amherst' },
+  });
+  const [listing] = await createSupabaseListingRepository(fakeRpc(ok([row])).rpc).listMyListings(ORG_ID);
+  assert.equal(listing.listingUrl, null);
+  assert.equal(listing.endsAt, null);
+  assert.equal(listing.statusChangedAt, null);
+  assert.equal(listing.removalReason, null);
+  assert.deepEqual(listing.location, { venueId: null, venueName: null, streetAddress: '1 Main St, Amherst' });
+});
+
+test('listMyListings drops malformed rows and keeps the good ones', async () => {
+  const good = listingRow();
+  const bad = [
+    null,
+    'text',
+    [],
+    {},
+    listingRow({ listingId: 'not-a-uuid' }),
+    listingRow({ listingType: 'party' }),
+    listingRow({ status: 'draft' }),
+    listingRow({ title: '' }),
+    listingRow({ title: 5 }),
+    listingRow({ description: null }),
+    listingRow({ categoryIds: 'x' }),
+    listingRow({ categoryIds: ['nope'] }),
+    listingRow({ startsAt: null }),
+    listingRow({ startsAt: 'garbage' }),
+    listingRow({ publishedAt: undefined }),
+    listingRow({ updatedAt: 7 }),
+    listingRow({ location: null }),
+    listingRow({ canEdit: 'yes' }),
+    listingRow({ canWithdraw: undefined }),
+    listingRow({ saveCount: -1 }),
+    listingRow({ saveCount: 1.5 }),
+    listingRow({ saveCount: '3' }),
+  ];
+  const listings = await createSupabaseListingRepository(fakeRpc(ok([...bad, good])).rpc).listMyListings(ORG_ID);
+  assert.deepEqual(listings, [good]);
+});
+
+test('listMyListings accepts the deal-only optional fields and ignores malformed ones', async () => {
+  const deal = listingRow({
+    listingType: 'deal',
+    validFrom: '2026-12-01T05:00:00+00:00',
+    validUntil: '2026-12-31T05:00:00+00:00',
+    terms: 'Show a student ID.',
+    eligibilityNote: null,
+    categoryId: CATEGORY_ID,
+  });
+  const repo = createSupabaseListingRepository(fakeRpc(ok([deal])).rpc);
+  assert.deepEqual(await repo.listMyListings(ORG_ID), [deal]);
+
+  const messy = listingRow({ listingType: 'deal', validFrom: 'x', validUntil: 3, terms: 9, eligibilityNote: 4, categoryId: 'no' });
+  const [listing] = await createSupabaseListingRepository(fakeRpc(ok([messy])).rpc).listMyListings(ORG_ID);
+  for (const key of ['validFrom', 'validUntil', 'terms', 'eligibilityNote', 'categoryId']) {
+    assert.equal(Object.hasOwn(listing, key), false, key);
+  }
+  // Event rows carry none of them.
+  const [plain] = await createSupabaseListingRepository(fakeRpc(ok([listingRow()])).rpc).listMyListings(ORG_ID);
+  assert.equal(Object.hasOwn(plain, 'terms'), false);
+});
+
+test('listMyListings throws ListingQueryError on errors and non-array data', async () => {
+  await assert.rejects(
+    createSupabaseListingRepository(fakeRpc(failed({ message: 'not_member' })).rpc).listMyListings(ORG_ID),
+    (error) => error instanceof ListingQueryError && /not_member/.test(error.message),
+  );
+  for (const data of [null, {}, 'x', { ok: true }]) {
+    await assert.rejects(
+      createSupabaseListingRepository(fakeRpc(ok(data)).rpc).listMyListings(ORG_ID),
+      ListingQueryError,
+    );
+  }
 });
