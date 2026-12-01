@@ -1,4 +1,4 @@
-// New listing form (Task 4.1): draft state, validation and the publish input.
+// New listing form: draft state, validation and the publish input.
 //
 // Pure, with type-only imports, so node --test can load it directly.
 //
@@ -247,7 +247,7 @@ export const DESCRIPTION_MAX = 1000;
 const URL_MAX = 2048;
 /** No end time on a deal means it lasts to the end of that day. */
 export const DEFAULT_DEAL_END_TIME: LocalTime = '23:59';
-/** No start time on a deal means it starts when the day starts (assumed; ask Camila/Adya). */
+/** No start time on a deal means it starts at midnight. */
 export const DEFAULT_DEAL_START_TIME: LocalTime = '00:00';
 
 /** Characters as the database counts them (code points, not UTF-16 units). */

@@ -6,7 +6,7 @@ import NewListingScreen from '../screens/organizer/NewListingScreen';
 
 const Stack = createNativeStackNavigator<OrganizerStackParamList>();
 
-/** Organizer tab. OrganizerHome is temporary until task 3.1 adds the approval gate. */
+/** Organizer tab: home, then the New listing form. */
 export default function OrganizerStack() {
   return (
     <Stack.Navigator>

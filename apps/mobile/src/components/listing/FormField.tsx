@@ -13,7 +13,7 @@ interface Props {
   children: React.ReactNode;
 }
 
-/** Label, input, then the helper text or the error, as in the §2 mockups. */
+/** Label, input, then the helper text or the error. */
 export default function FormField({ label, helper, error, counter, counterOver, children }: Props) {
   return (
     <View style={styles.field}>

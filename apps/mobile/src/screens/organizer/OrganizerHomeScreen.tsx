@@ -10,10 +10,7 @@ import { LISTING_COLORS as C } from '../../components/listing/formStyles';
 
 type Nav = NativeStackNavigationProp<OrganizerStackParamList, 'OrganizerHome'>;
 
-/**
- * TEMPORARY (Task 4.1). Task 3.1 replaces this with the organizer status
- * dashboard and approval gate, then opens NewListing with the real organizer id.
- */
+/** Placeholder organizer home that opens NewListing with a test organizer. */
 export default function OrganizerHomeScreen() {
   const navigation = useNavigation<Nav>();
   const repo = getListingRepository();

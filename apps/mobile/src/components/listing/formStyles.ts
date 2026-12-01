@@ -1,6 +1,5 @@
 import { StyleSheet } from 'react-native';
 
-// Colors from the Phase 2 design doc listing-form mockups.
 export const LISTING_COLORS = {
   maroon: '#881c1c',
   maroonTint: '#f1e1e1',

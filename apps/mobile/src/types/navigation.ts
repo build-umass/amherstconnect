@@ -26,7 +26,7 @@ export type MapStackParamList = {
   EventDetail: EventDetailParams;
 };
 
-/** Organizer tab. OrganizerHome is a placeholder until task 3.1 (approval gate). */
+/** Organizer tab. */
 export type OrganizerStackParamList = {
   OrganizerHome: undefined;
   NewListing: { organizerId: string };

@@ -1,7 +1,7 @@
 // Organizer listings: the one place the Organizer tab reads and writes them.
 //
-// Task 4.1 ships only the fixture version below. The real version comes with
-// task 2.1/2.2 and must re-check every form rule on the server.
+// Only the fixture version exists so far. A server version must re-check
+// every form rule.
 
 import type {
   CategoryOption,

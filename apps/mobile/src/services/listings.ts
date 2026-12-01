@@ -3,10 +3,7 @@ import { requestKeyFromBytes } from './listingForm';
 
 let listingRepository: FixtureListingRepository | null = null;
 
-/**
- * The Organizer tab's listing repository. Task 4.1 uses fixtures only;
- * 4.2 swaps in the Supabase version from 2.2.
- */
+/** The Organizer tab's listing repository (fixture data for now). */
 export function getListingRepository(): FixtureListingRepository {
   listingRepository ??= createFixtureListingRepository();
   return listingRepository;

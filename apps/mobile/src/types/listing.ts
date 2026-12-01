@@ -1,7 +1,5 @@
-// Organizer listings (Task 4.1): what the New listing form sends and gets back.
-//
-// The real contract comes from task 2.1; until then these types are our
-// assumption, mapped to the Phase 2 schema in the comments. Times are UTC ISO
+// Organizer listings: what the New listing form sends and gets back.
+// Comments name the database columns each field maps to. Times are UTC ISO
 // instants plus an IANA zone, matching eventRepository.ts.
 
 import type { CanonicalId, IanaTimeZone, UtcIsoTimestamp } from '../../../../shared/contracts/event';
