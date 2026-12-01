@@ -37,10 +37,18 @@ export type MapStackParamList = {
   EventDetail: EventDetailParams;
 };
 
+/** Organizer tab. */
+export type OrganizerStackParamList = {
+  OrganizerHome: undefined;
+  NewListing: { organizerId: string };
+};
+
 export type MainTabParamList = {
   Home: NavigatorScreenParams<HomeStackParamList>;
   Map: NavigatorScreenParams<MapStackParamList>;
   Deals: undefined;
+  /** Only in dev builds for now; see ORGANIZER_TAB_ENABLED. */
+  Organizer: NavigatorScreenParams<OrganizerStackParamList>;
   Profile: undefined;
 };
 
