@@ -18,7 +18,8 @@ import { useSavedEvents } from '../../hooks/useBookmarks';
 import EventCard from '../../components/EventCard';
 import type { Event } from '../../types/event';
 import type { ProfileStackParamList } from '../../types/navigation';
-import { loadMyOrganizerApplication, ORGANIZER_STATUS_LABELS, type OrganizerApplicationRecord } from '../../services/organizerApplications';
+import { ORGANIZER_STATUS_LABELS, type OrganizerApplicationRecord } from '../../services/organizerApplications';
+import { loadMyOrganizerApplication } from '../../services/organizerApplicationRepository';
 
 const MAROON = '#881c1c';
 

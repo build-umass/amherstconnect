@@ -9,14 +9,12 @@ import {
   EMPTY_ORGANIZER_APPLICATION,
   ORGANIZER_KINDS,
   POSTING_FREQUENCIES,
-  loadMyOrganizerApplication,
-  submitMyOrganizerApplication,
-  updateMyOrganizerApplication,
   type OrganizerApplicationRecord,
   validateOrganizerApplication,
   type OrganizerApplicationDraft,
   type OrganizerApplicationField,
 } from '../../services/organizerApplications';
+import { loadMyOrganizerApplication, submitMyOrganizerApplication, updateMyOrganizerApplication } from '../../services/organizerApplicationRepository';
 
 type Nav = NativeStackNavigationProp<OrganizerFlowParamList, 'OrganizerApplication'>;
 type ApplicationRoute = RouteProp<OrganizerFlowParamList, 'OrganizerApplication'>;

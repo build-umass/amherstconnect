@@ -59,6 +59,8 @@ const Profile = load('../src/screens/main/ProfileScreen.tsx', {
   '../../constants/features': { INTERESTS_ENABLED: false },
   '../../hooks/useBookmarks': { useSavedEvents: () => saved },
   '../../components/EventCard': component('EventCard'),
+  '../../services/organizerApplications': {},
+  '../../services/organizerApplicationRepository': { loadMyOrganizerApplication: async () => null },
 });
 function nodes(node) {
   if (!React.isValidElement(node)) return [];
@@ -160,7 +162,9 @@ test('Home shows the pull-to-refresh spinner only after a pull, never two spinne
 });
 
 function renderProfile(savedOverrides = {}, initial = []) {
-  states = initial; stateIndex = 0;
+  states = ['saved', null, false, null];
+  initial.forEach((value, index) => { states[index] = value; });
+  stateIndex = 0;
   const calls = { refetch: 0, navigation: [] };
   navigation = { navigate: (...args) => calls.navigation.push(args) };
   saved = { savedEvents: [], loadingSaved: false, savedEventsError: null,

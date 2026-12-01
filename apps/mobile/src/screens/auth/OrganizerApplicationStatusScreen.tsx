@@ -7,11 +7,13 @@ import type { AuthStackParamList, OrganizerFlowParamList, ProfileStackParamList 
 import { useAuth } from '../../contexts/AuthContext';
 import { INTERESTS_ENABLED } from '../../constants/features';
 import {
-  loadMyOrganizerApplication,
   ORGANIZER_STATUS_LABELS,
-  withdrawMyOrganizerApplication,
   type OrganizerApplicationRecord,
 } from '../../services/organizerApplications';
+import {
+  loadMyOrganizerApplication,
+  withdrawMyOrganizerApplication,
+} from '../../services/organizerApplicationRepository';
 
 type Nav = NativeStackNavigationProp<AuthStackParamList, 'OrganizerApplicationStatus'>
   & NativeStackNavigationProp<ProfileStackParamList, 'OrganizerApplicationStatus'>;
