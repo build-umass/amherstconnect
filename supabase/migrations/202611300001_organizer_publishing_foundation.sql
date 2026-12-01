@@ -336,20 +336,17 @@ exception
 end;
 $$;
 
--- https only, no whitespace or userinfo, a dotted host and an optional
--- numeric port. The app applies the same core rules before sending, but the
--- two checks differ at the edges. The server also rejects an empty port
--- (https://example.com:/x), port 0 or more than five port digits (:0,
--- :000443), an empty host (https:///example.com/), an empty userinfo
--- (https://@example.com/), an empty host label (https://example..com/),
--- whitespace such as U+0085 anywhere in the link, and any host character
--- outside letters, digits, '.', '_', '~', '-' and non-ASCII letters (so a
--- quote, '!' or a percent escape such as https://exa%2Ecom/ fails here even
--- though the app's URL parser accepts it). Non-ASCII control, bidi and
--- formatting characters, and fullwidth look-alikes of ASCII punctuation such
--- as U+FF1C, are rejected too (see the negative check below), so a host like
--- https://exa<mple.com/ is invalid whether it is written in ASCII or
--- fullwidth form.
+-- https only, no whitespace or userinfo, a dotted ASCII host and an optional
+-- numeric port. The host may only contain the ASCII characters A-Z, a-z, 0-9,
+-- '.', '_', '~' and '-'. Anything else is rejected: non-ASCII characters
+-- (including look-alikes such as U+2044, invisible or bidi characters and
+-- fullwidth punctuation), quotes, '<', '!' and percent escapes. International
+-- domain names must arrive as punycode (xn--...); the app converts them with
+-- the standard URL parser (new URL(link).href) before sending. The server also
+-- rejects an empty port (https://example.com:/x), port 0 or more than five
+-- port digits (:0, :000443), an empty host (https:///example.com/), an empty
+-- userinfo (https://@example.com/), an empty host label (https://example..com/)
+-- and whitespace such as U+0085 anywhere in the link.
 create function public.listing_url_is_valid(p_url text)
 returns boolean
 language plpgsql
@@ -369,23 +366,13 @@ begin
   if v_authority is null or v_authority = '' or position('@' in v_authority) > 0 then
     return false;
   end if;
-  -- Host characters: ASCII letters and digits, '.', '_', '~', '-', and
-  -- non-ASCII characters (internationalized domain names), minus the ones
-  -- excluded below. Everything else, such as <, ^, |, a quote or a percent
-  -- escape, is rejected.
-  v_parts := regexp_match(v_authority, '^((?:[[:alnum:]._~-]|[^\u0001-\u007f])+)(?::([0-9]{1,5}))?$');
+  -- Host: ASCII letters, digits, '.', '_', '~' and '-' only (explicit ranges,
+  -- so no locale-dependent character class can let a non-ASCII letter in).
+  v_parts := regexp_match(v_authority, '^([A-Za-z0-9._~-]+)(?::([0-9]{1,5}))?$');
   if v_parts is null then
     return false;
   end if;
   v_host := v_parts[1];
-  -- Reject non-ASCII characters that are not letters: C1 controls (U+0080-009F),
-  -- zero-width and bidi marks (U+200B-200F), bidi embeddings and overrides
-  -- (U+202A-202E), word joiner, invisible operators and bidi isolates
-  -- (U+2060-206F), the byte order mark (U+FEFF), and fullwidth look-alikes of
-  -- ASCII punctuation (U+FF00-FF0F, FF1A-FF20, FF3B-FF40, FF5B-FF65).
-  if v_host ~ '[\u0080-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff\uff00-\uff0f\uff1a-\uff20\uff3b-\uff40\uff5b-\uff65]' then
-    return false;
-  end if;
   if position('.' in v_host) = 0 or v_host like '.%' or v_host like '%.' or v_host like '%..%' then
     return false;
   end if;
