@@ -337,12 +337,17 @@ end;
 $$;
 
 -- https only, no whitespace or userinfo, a dotted host and an optional
--- numeric port. The app applies the same core rules before sending, but this
--- check is stricter: it also rejects an empty port (https://example.com:/x),
--- port 0 or more than five port digits (:0, :000443), an empty host
--- (https:///example.com/), an empty userinfo (https://@example.com/), an
--- empty host label (https://example..com/) and whitespace such as U+0085
--- anywhere in the link. Those are server-only rejections.
+-- numeric port. The app applies the same core rules before sending, but the
+-- two checks differ at the edges. The server also rejects an empty port
+-- (https://example.com:/x), port 0 or more than five port digits (:0,
+-- :000443), an empty host (https:///example.com/), an empty userinfo
+-- (https://@example.com/), an empty host label (https://example..com/),
+-- whitespace such as U+0085 anywhere in the link, and any host character
+-- outside letters, digits, '.', '_', '~', '-' and non-ASCII letters (so a
+-- quote, '!' or a percent escape such as https://exa%2Ecom/ fails here even
+-- though the app's URL parser accepts it). The app rejects hosts the server
+-- accepts only if URL() throws, for example <, ^ and |. Those are
+-- server-only rejections.
 create function public.listing_url_is_valid(p_url text)
 returns boolean
 language plpgsql
@@ -362,7 +367,10 @@ begin
   if v_authority is null or v_authority = '' or position('@' in v_authority) > 0 then
     return false;
   end if;
-  v_parts := regexp_match(v_authority, '^([^:\[\]]+)(?::([0-9]{1,5}))?$');
+  -- Host characters: ASCII letters and digits, '.', '_', '~', '-', and any
+  -- non-ASCII character (internationalized domain names). Everything else, such
+  -- as <, ^, |, a quote or a percent escape, is rejected.
+  v_parts := regexp_match(v_authority, '^((?:[[:alnum:]._~-]|[^\u0001-\u007f])+)(?::([0-9]{1,5}))?$');
   if v_parts is null then
     return false;
   end if;
