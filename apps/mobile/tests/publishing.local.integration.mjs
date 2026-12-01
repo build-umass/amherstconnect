@@ -35,11 +35,36 @@ function newClient(key) {
   return client;
 }
 
+// One password sign-in per account per run. The local Auth rate limit
+// (config.toml sign_in_sign_ups = 30 per 5 minutes) is shared with every other
+// suite, so later calls build a fresh client around the cached access token
+// instead of signing in again. The promise is cached so concurrent callers
+// (the cap race) share the first sign-in.
+const sessions = new Map();
+
+function sessionFor(email) {
+  if (!sessions.has(email)) {
+    sessions.set(
+      email,
+      (async () => {
+        const client = createClient(connection.API_URL, connection.PUBLISHABLE_KEY ?? connection.ANON_KEY, CLIENT_OPTIONS);
+        const { data, error } = await client.auth.signInWithPassword({ email, password: PASSWORD });
+        if (error) throw error;
+        assert.ok(data.session, `expected ${email} to sign in`);
+        return data.session.access_token;
+      })(),
+    );
+  }
+  return sessions.get(email);
+}
+
 async function signedIn(email) {
-  const client = newClient(connection.PUBLISHABLE_KEY ?? connection.ANON_KEY);
-  const { data, error } = await client.auth.signInWithPassword({ email, password: PASSWORD });
-  if (error) throw error;
-  assert.ok(data.session, `expected ${email} to sign in`);
+  const accessToken = await sessionFor(email);
+  const client = createClient(connection.API_URL, connection.PUBLISHABLE_KEY ?? connection.ANON_KEY, {
+    ...CLIENT_OPTIONS,
+    global: { headers: { Authorization: `Bearer ${accessToken}` } },
+  });
+  clients.push(client);
   return client;
 }
 

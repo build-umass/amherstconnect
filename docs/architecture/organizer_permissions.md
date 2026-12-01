@@ -39,15 +39,19 @@ separately authorized rollout. AC-101 is additive to that history.
   `authenticated` role has no INSERT or UPDATE column grants on `events`, and
   the policies `organizer_event_insert` and `organizer_event_update` are
   dropped (Task 2.1 had narrowed the update policy to drafts). Every write goes
-  through an RPC that checks membership, the kill switch, posting access and
-  the weekly cap before it writes: `publish_organizer_event` (Task 2.1),
-  `update_organizer_event` and `withdraw_organizer_listing` (Task 2.2).
+  through an RPC that checks membership and posting access before it writes.
+  The other checks differ by operation: `publish_organizer_event` (Task 2.1)
+  checks both the kill switch and the weekly cap; `update_organizer_event`
+  (Task 2.2) checks the kill switch but uses no slot, so no cap;
+  `withdraw_organizer_listing` (Task 2.2) checks neither, but a revoked
+  organizer is refused. Withdrawing returns the slot only for a listing
+  published this week and not yet started.
   `list_my_organizer_listings` reads the organizer's own listings. Deals
   (Task 2.3) follow the same membership rules as events: the same current
-  membership, approved and active organizer, no posting revocation and kill
-  switch checks, through `publish_organizer_deal`, `update_organizer_deal` and
-  `withdraw_organizer_listing`, and `authenticated` has only SELECT on
-  `deals`. See `docs/architecture/organizer_publishing_api.md`.
+  membership, approved and active organizer and no posting revocation,
+  through `publish_organizer_deal` (kill switch and cap), `update_organizer_deal`
+  (kill switch, no cap) and `withdraw_organizer_listing` (neither), and
+  `authenticated` has only SELECT on `deals`. See `docs/architecture/organizer_publishing_api.md`.
   The publishing task must publish events and create occurrences through the
   shared-cap transaction. Reviewers remove a published organizer event or deal
   with `reviewer_remove_listing(p_listing_type, p_listing_id, p_reason)`

@@ -626,8 +626,10 @@ $$;
 
 -- p_input keys: organizerId, listingType ('event' | 'deal'), listingId. Takes
 -- a live listing down. Withdrawing the listing again is a no-op that returns
--- ok. A listing published in the current week gives its slot back; an older
--- one does not (the ledger row of an earlier week no longer counts anyway).
+-- ok. A listing published in the current week that has not started yet gives
+-- its slot back; an older one does not (the ledger row of an earlier week no
+-- longer counts anyway), and neither does one whose earliest occurrence has
+-- already started.
 -- The kill switch does not block withdrawing, a revoked organizer cannot.
 -- Deals arrive with Task 2.3, which replaces this function.
 create function public.withdraw_organizer_listing(p_input jsonb)
@@ -708,14 +710,16 @@ begin
       updated_at = now()
   where id = v_event_id;
 
-  -- Only a listing published this week gives its slot back; legacy events
-  -- have no ledger row, which is fine.
+  -- Only a listing published this week and not yet started gives its slot
+  -- back: once its earliest occurrence has begun the audience may already have
+  -- seen it. Legacy events have no ledger row, which is fine.
   update public.organizer_publications
   set counts_toward_cap = false,
       released_at = now()
   where event_id = v_event_id
     and counts_toward_cap
-    and week_start = public.publication_week_start();
+    and week_start = public.publication_week_start()
+    and (select min(o.starts_at) from public.event_occurrences o where o.event_id = v_event_id) > now();
   get diagnostics v_restored = row_count;
 
   insert into public.audit_log (actor_profile_id, action, organizer_id, event_id, details)

@@ -38,8 +38,9 @@ Events and deals share the same four statuses (`events.status`,
 | Expired (`expired`) | The listing has ended | The system: the `expire_organizer_listings` job (see Expiry) | Implemented |
 
 Publishing creates an `events` row (or a `deals` row) with
-`status = 'published'`. Only a withdrawal in the same week gives the slot back;
-removal and expiry never do (see the week and cap section).
+`status = 'published'`. Only a withdrawal of a listing published this week that has
+not yet started gives the slot back; removal and expiry never do (see the week
+and cap section).
 
 Only a `published` listing can change status. A withdrawn listing stays
 withdrawn if its time runs out, and a removed listing cannot be withdrawn.
@@ -155,7 +156,7 @@ context)` and disable posting, instead of the remaining-count text.
 | `location.venueId` | `event_occurrences.venue_id`, `location_name` null. Map uses the venue's coordinates |
 | `location.streetAddress` | `event_occurrences.location_name` (trimmed), `venue_id` null. No coordinates, so the listing stays off the Map until an admin sets `event_occurrences.coordinates` |
 | `categoryIds[0]` | `events.primary_category_id` |
-| `categoryIds` (all) | `event_categories` rows, in the order given, duplicates removed |
+| `categoryIds` (all) | `event_categories` rows, duplicates removed. The table has no ordering column, so only `categoryIds[0]` (the primary category) is distinguished; the other categories carry no order |
 | `startsAt` | `event_occurrences.starts_at` |
 | `endsAt` | `event_occurrences.ends_at` (null allowed) |
 | `timezone` | Must be `America/New_York`. Not stored; `events.timezone` is always set to it |
@@ -249,11 +250,11 @@ fields.
 |---|---|---|---|
 | `title` | Required, ≤ 120. `Add a title.` / `Keep the title to 120 characters or fewer.` | Same | Match |
 | `description` | Required, ≤ 1,000. `Add a description.` / `Keep the description to 1,000 characters or fewer.` | Same | Match |
-| `listingUrl` | Optional. Must be `https://`, no whitespace or userinfo, dotted host, port 1-65535, ≤ 2048. `Use a full link that starts with https://` | Same message. Host check uses `URL()` | The core rules are shared, but the server is stricter and also rejects: an empty port (`https://example.com:/x`), port 0 or more than 5 port digits (`:0`, `:000443`), an empty host (`https:///example.com/`), empty userinfo (`https://@example.com/`), an empty host label (`https://example..com/`), and any whitespace including U+0085 in the link. These are **server-only rejections**; the client may accept some of them and the server then returns the `listingUrl` field error. Blank is stored as null on both |
+| `listingUrl` | Optional. Must be `https://`, no whitespace or userinfo, dotted host, port 1-65535, ≤ 2048. `Use a full link that starts with https://` | Same message. Host check uses `URL()` | The two checks share the core rules but neither is a subset of the other. The server also rejects: an empty port (`https://example.com:/x`), port 0 or more than 5 port digits (`:0`, `:000443`), an empty host (`https:///example.com/`), empty userinfo (`https://@example.com/`), an empty host label (`https://example..com/`), any whitespace including U+0085, and any host character other than letters, digits, `.`, `_`, `~`, `-` and non-ASCII letters (international domains pass). So `https://exa%2Ecom/` passes the client (`URL()` decodes it to `exa.com`) but the server rejects it, as it does `https://evil.com"x.com/` and `https://a!b.com/`. The client rejects hosts `URL()` cannot parse (`<`, `^`, `|`, `[`), and the server rejects those too. A link the client accepts but the server rejects comes back as the `listingUrl` field error. Blank is stored as null on both |
 | `location` | Exactly one of venue or address. `Add a venue or address.`. Both set: `Choose a venue from the list or type an address.` | Same message. The client never sends both | Server-only: venue must exist, `venueId` not found gives the "Choose a venue" message |
 | `location.streetAddress` | Server-only: ≤ 300. `Keep the address to 300 characters or fewer.` | None | **Server-only extra** |
 | `categoryIds` | At least one. `Choose at least one category.` Unknown or not listing-selectable: `Choose from the listed categories.` | Same message for empty | **Server-only extras**: max 8 distinct (`Choose from the listed categories.`), max 50 array items |
-| `startsAt` | Required. Must carry `Z` or an offset between -15:59 and +15:59 (anything else is the `Choose a start date and time.` field error, never an exception). Must be later than now minus 5 minutes (`That start time has passed. Choose a time in the future.`). Must be less than 400 days out (`Choose a start within the next year.`). Editing has the extra rules in the edit section | Required. Must be later than now, no grace period | **Server-only extra**: 400-day limit. Client is stricter on the past (see discrepancies) |
+| `startsAt` | Required. Must carry `Z` or an offset between -15:59 and +15:59 (anything else is the `Choose a start date and time.` field error, never an exception). Must be later than now minus 5 minutes (`That start time has passed. Choose a time in the future.`). Must be less than 400 days out (`Choose a start within the next year.`). Editing has the extra rules in the edit section | Required. Must be later than now, no grace period | **Server-only extra**: 400-day limit. Client is stricter on the past (see Known gaps) |
 | `endsAt` | Optional. Must be a valid time after `startsAt` (`The end must be after the start.`). At most 30 days after start (`Keep the event to 30 days or fewer.`) | Both or neither (`Choose both an end date and time, or leave both empty.`). After start | **Server-only extra**: 30-day limit |
 | `timezone` | Must be `America/New_York`. Only reported when there are no field errors: `Only America/New_York is supported.`, no `fieldErrors` | Always sent as `America/New_York` | Server-only |
 
@@ -517,12 +518,15 @@ Check order (first failure returned, nothing written):
 - **Effects** of a first withdrawal: `events.status` (or `deals.status`) =
   `'withdrawn'`, `status_changed_at` and `status_changed_by` set,
   `status_reason` cleared.
-- **Slot.** The slot comes back only if the listing was published this week:
-  its `organizer_publications` row (found by `event_id` or `deal_id`) has
-  `counts_toward_cap` set and `week_start` equal to the current week. Then
-  `counts_toward_cap` becomes false and `released_at` is set. A listing from
-  an earlier week gives nothing back. Removal and expiry never give a slot
-  back.
+- **Slot.** The slot comes back only if the listing was published this week
+  and has not yet started: its `organizer_publications` row (found by
+  `event_id` or `deal_id`) has `counts_toward_cap` set and `week_start` equal
+  to the current week, and the listing's start is later than now (an event: the
+  earliest `event_occurrences.starts_at`; a deal: `valid_from`). Then
+  `counts_toward_cap` becomes false and `released_at` is set. A listing from an
+  earlier week, or one that has already started, can still be withdrawn but
+  gives nothing back (`slotRestored` is false). Removal and expiry never give a
+  slot back.
 - **Audit**: one `audit_log` row with action `listing_withdrawn`, `event_id` or
   `deal_id` set, and `details` `{ listingType, title, slotRestored }` (`event`
   or `deal`), where `slotRestored` is true only when a slot was released.
@@ -602,8 +606,8 @@ false and `canWithdraw` can still be true.
   `PublishDealInput` minus `requestKey`, plus `listingId`.
 - `withdrawListing(input: WithdrawListingInput): Promise<PublishResult>`.
   Calls `withdraw_organizer_listing` with `{ p_input: input }`; `listingType` is
-  `event` or `deal`. Withdrawing twice is fine; a same-week listing gives its
-  slot back.
+  `event` or `deal`. Withdrawing twice is fine; a listing published this week
+  that has not yet started gives its slot back.
 - `listMyListings(organizerId: string): Promise<OrganizerListing[]>`. Calls
   `list_my_organizer_listings` with `{ p_organizer_id: organizerId }`.
   A database error throws `ListingQueryError` with the message
@@ -656,7 +660,7 @@ failure is `unknown`, and `ok: false` results keep their `code`, `message` and
 - Events and deals share one cap: both write ledger rows to
   `organizer_publications` (`listing_type` `event` or `deal`).
 - Editing uses no slot. Withdrawing gives a slot back only for a listing
-  published this week (see Withdraw a listing). Removal and expiry never do.
+  published this week that has not yet started (see Withdraw a listing). Removal and expiry never do.
 - A reviewer can change an organizer's cap at any time
   (`reviewer_set_weekly_cap`, see `listing_moderation_api.md`); it applies at
   once.
