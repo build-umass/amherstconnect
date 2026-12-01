@@ -447,3 +447,34 @@ test('a deal in the fixture list carries its deal-only fields', async () => {
   assert.equal(deal.categoryId, FIXTURE_CATEGORIES[1].id);
   assert.deepEqual(deal.categoryIds, [FIXTURE_CATEGORIES[1].id]);
 });
+
+test('replaying a publish returns the slots left now, not the earlier count', async () => {
+  const repo = createFixtureListingRepository({ delayMs: 0, now: NOW });
+  const posted = await repo.publishEvent(event('k1'));
+  assert.equal(posted.remainingThisWeek, 1);
+  await repo.withdrawListing(withdrawal(posted.listingId));
+  const replay = await repo.publishEvent(event('k1'));
+  assert.deepEqual(replay, { ok: true, listingId: posted.listingId, remainingThisWeek: 2 });
+  assert.equal(repo.published.length, 1);
+});
+
+test('an ended event cannot be edited and is listed with canEdit false', async () => {
+  let clock = new Date('2026-12-01T15:00:00.000Z');
+  const repo = createFixtureListingRepository({ delayMs: 0, now: () => clock });
+  const withEnd = await repo.publishEvent(event('k1', { startsAt: '2026-12-02T15:00:00.000Z', endsAt: '2026-12-02T17:00:00.000Z' }));
+  const noEnd = await repo.publishEvent(event('k2', { startsAt: '2026-12-02T15:00:00.000Z' }));
+  assert.equal((await repo.listMyListings(FIXTURE_ORGANIZER_ID)).every((l) => l.canEdit), true);
+
+  clock = new Date('2026-12-02T16:00:00.000Z'); // k1 is running, k2 (no end) ended when it started
+  assert.equal((await repo.updateEvent(edit(withEnd.listingId, { startsAt: '2026-12-02T15:00:00.000Z', endsAt: '2026-12-02T17:00:00.000Z' }))).ok, true);
+  const ended = await repo.updateEvent(edit(noEnd.listingId));
+  assert.equal(ended.code, 'not_editable');
+  assert.equal(ended.message, "This listing has ended, so it can't be edited.");
+  const byId = Object.fromEntries((await repo.listMyListings(FIXTURE_ORGANIZER_ID)).map((l) => [l.listingId, l]));
+  assert.equal(byId[withEnd.listingId].canEdit, true);
+  assert.equal(byId[noEnd.listingId].canEdit, false);
+  assert.equal(byId[noEnd.listingId].canWithdraw, true);
+
+  clock = new Date('2026-12-02T17:00:00.000Z'); // an end equal to now has ended
+  assert.equal((await repo.updateEvent(edit(withEnd.listingId))).code, 'not_editable');
+});

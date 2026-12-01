@@ -158,8 +158,9 @@ export function createFixtureListingRepository(options: FixtureOptions = {}): Fi
   async function publish(type: 'event' | 'deal', input: PublishEventInput | PublishDealInput): Promise<PublishResult> {
     await wait();
     // Same request key → same answer, so a retry never posts twice.
+    // The slots left are today's, not the count from when it first went through.
     const earlier = byRequestKey.get(input.requestKey);
-    if (earlier?.ok) return earlier;
+    if (earlier?.ok) return { ...earlier, remainingThisWeek: remainingNow() };
     if (simulated) return FIXTURE_ERRORS[simulated];
     if (input.organizerId !== FIXTURE_ORGANIZER_ID) return FIXTURE_ERRORS.not_member;
     if (remainingNow() <= 0) return FIXTURE_ERRORS.weekly_cap_reached;
@@ -182,6 +183,18 @@ export function createFixtureListingRepository(options: FixtureOptions = {}): Fi
     return index < 0 ? FIXTURE_ERRORS.not_found : index;
   }
 
+  /**
+   * Has the listing ended? An event: the end, or the start when there is none,
+   * is in the past. A deal: validUntil is in the past (as the server).
+   */
+  function hasEnded(entry: (typeof published)[number]): boolean {
+    const end =
+      entry.type === 'deal'
+        ? (entry.input as PublishDealInput).validUntil
+        : ((entry.input as PublishEventInput).endsAt ?? (entry.input as PublishEventInput).startsAt);
+    return Date.parse(end) <= now().getTime();
+  }
+
   /** Replaces a live listing of `type`; keeps its request key and its slot. */
   async function update(type: 'event' | 'deal', input: UpdateEventInput | UpdateDealInput): Promise<PublishResult> {
     await wait();
@@ -190,6 +203,9 @@ export function createFixtureListingRepository(options: FixtureOptions = {}): Fi
     const entry = published[index];
     if (entry.type !== type) return FIXTURE_ERRORS.not_found;
     if (withdrawn.has(entry.listingId)) return FIXTURE_ERRORS.not_editable;
+    if (hasEnded(entry)) {
+      return { ...FIXTURE_ERRORS.not_editable, message: "This listing has ended, so it can't be edited." };
+    }
     const { listingId, ...fields } = input;
     published[index] = { ...entry, input: { ...fields, requestKey: entry.input.requestKey } as typeof entry.input };
     times.get(listingId)!.updatedAt = now().toISOString();
@@ -222,7 +238,8 @@ export function createFixtureListingRepository(options: FixtureOptions = {}): Fi
       updatedAt: time.updatedAt,
       statusChangedAt: time.withdrawnAt,
       removalReason: null,
-      canEdit: isLive && !(simulated && UPDATE_BLOCKED_BY.has(simulated)),
+      canEdit:
+        isLive && !hasEnded(entry) && !(simulated && UPDATE_BLOCKED_BY.has(simulated)),
       canWithdraw: isLive && !(simulated && WITHDRAW_BLOCKED_BY.has(simulated)),
       saveCount: 0,
     };

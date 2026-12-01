@@ -228,7 +228,7 @@ check left out for withdrawing) come first. The messages are the SQL strings:
 | `code` | When | `message` |
 |---|---|---|
 | `not_found` | No such event or deal, not this organizer's, not organizer-owned (Localist events), or no occurrence (event edit only) | `We couldn't find that listing.` |
-| `not_editable` | Edit: status is not `published`. Withdraw: status is `removed`, `expired` or another non-live status | Edit: `This listing can't be edited because it is withdrawn.` (or `removed`, `expired`), `... because it is not live.` for any other status. Withdraw: `This listing can't be withdrawn because it is removed.` (or `expired`), `... because it is not live.` |
+| `not_editable` | Edit: status is not `published`, or the listing has ended (an event's latest `coalesce(ends_at, starts_at)`, a deal's `valid_until`, is at or before now). Withdraw: status is `removed`, `expired` or another non-live status | Edit: `This listing can't be edited because it is withdrawn.` (or `removed`, `expired`), `... because it is not live.` for any other status, or `This listing has ended, so it can't be edited.` Withdraw: `This listing can't be withdrawn because it is removed.` (or `expired`), `... because it is not live.` |
 
 Publishing, editing and withdrawing raise a Postgres error `25001`
 (`publish_organizer_deal requires READ COMMITTED isolation`, and the same for
@@ -250,7 +250,7 @@ fields.
 |---|---|---|---|
 | `title` | Required, ≤ 120. `Add a title.` / `Keep the title to 120 characters or fewer.` | Same | Match |
 | `description` | Required, ≤ 1,000. `Add a description.` / `Keep the description to 1,000 characters or fewer.` | Same | Match |
-| `listingUrl` | Optional. Must be `https://`, no whitespace or userinfo, dotted host, port 1-65535, ≤ 2048. `Use a full link that starts with https://` | Same message. Host check uses `URL()` | The two checks share the core rules but neither is a subset of the other. The server also rejects: an empty port (`https://example.com:/x`), port 0 or more than 5 port digits (`:0`, `:000443`), an empty host (`https:///example.com/`), empty userinfo (`https://@example.com/`), an empty host label (`https://example..com/`), any whitespace including U+0085, and any host character other than letters, digits, `.`, `_`, `~`, `-` and non-ASCII letters (international domains pass), and, within the non-ASCII range, C1 controls (U+0080-009F), zero-width and bidi marks (U+200B-200F, U+202A-202E, U+2060-206F), U+FEFF and fullwidth look-alikes of ASCII punctuation (U+FF00-FF0F, U+FF1A-FF20, U+FF3B-FF40, U+FF5B-FF65, such as `＜`). So `https://exa%2Ecom/` passes the client (`URL()` decodes it to `exa.com`) but the server rejects it, as it does `https://evil.com"x.com/` and `https://a!b.com/`. The client rejects hosts `URL()` cannot parse (`<`, `^`, `|`, `[`), and the server rejects those too. A link the client accepts but the server rejects comes back as the `listingUrl` field error. Blank is stored as null on both |
+| `listingUrl` | Optional. Must be `https://`, no whitespace or userinfo, dotted host, port 1-65535, ≤ 2048. `Use a full link that starts with https://` | Same message. Host check uses `URL()`, then the app sends `new URL(link).href` | The server accepts ASCII hosts only: letters, digits, `.`, `_`, `~` and `-`. Clients must send the normalized `URL.href` (the app does). International domains therefore arrive as punycode: `https://例え.jp` is sent as `https://xn--r8jz45g.jp/`, a host is lowercased and a bare host gains a trailing slash. The 2048 limit applies to the normalized link, and the app shows the same `listingUrl` error if normalizing pushes it over. A raw non-ASCII host (`https://münchen.de`, `https://例え.jp`) is rejected by the server, as are look-alike, invisible, bidi and fullwidth characters (U+2044, U+00AD, U+202E, `＜`). The server also rejects: an empty port (`https://example.com:/x`), port 0 or more than 5 port digits (`:0`, `:000443`), an empty host (`https:///example.com/`), empty userinfo (`https://@example.com/`), an empty host label (`https://example..com/`), any whitespace including U+0085, and any other host character, so `https://evil.com"x.com/` and `https://a!b.com/` fail. A percent-escaped host such as `https://exa%2Ecom/` is decoded by `URL()` to `exa.com` and sent in that form, but a raw escape sent straight to the server fails. A link the client accepts but the server rejects comes back as the `listingUrl` field error. Blank is stored as null on both |
 | `location` | Exactly one of venue or address. `Add a venue or address.`. Both set: `Choose a venue from the list or type an address.` | Same message. The client never sends both | Server-only: venue must exist, `venueId` not found gives the "Choose a venue" message |
 | `location.streetAddress` | Server-only: ≤ 300. `Keep the address to 300 characters or fewer.` | None | **Server-only extra** |
 | `categoryIds` | At least one. `Choose at least one category.` Unknown or not listing-selectable: `Choose from the listed categories.` | Same message for empty | **Server-only extras**: max 8 distinct (`Choose from the listed categories.`), max 50 array items |
@@ -387,14 +387,22 @@ failure returned, nothing written):
 | 3-7 | `not_member` / `organizer_content_disabled` / `posting_revoked` | Same authorization as publish checks 3-7, kill switch included | As in the error code table |
 | 8 | `not_found` | No such deal, or not this organizer's | `We couldn't find that listing.` |
 | 9 | `not_editable` | Status is not `published` | See the codes table above |
-| 10 | `validation` | Any field fails | `Some fields need changes.` plus `fieldErrors` |
-| 11 | (no-op) | Nothing differs from the stored deal | Success, nothing written |
+| 10 | `not_editable` | The deal has ended: stored `valid_until` is at or before now | `This listing has ended, so it can't be edited.` |
+| 11 | `validation` | Any field fails | `Some fields need changes.` plus `fieldErrors` |
+| 12 | (no-op) | Nothing differs from the stored deal | Success, nothing written |
 
 Edit rules mirror events:
 
 - **Live only**, and everything is editable while live: `title`,
   `description`, `listingUrl`, `location`, `categoryId`, `validFrom`,
   `validUntil`, `terms`, `eligibilityNote`.
+- **Ended deals are not editable.** A `published` deal whose `valid_until` is
+  at or before now (the test the expiry job uses) returns `not_editable`
+  even if the job has not marked it expired yet. Withdrawing it is still
+  allowed until the job runs.
+- **Only own rows are locked.** The row lock is taken only on a deal of this
+  organizer, so another organizer's deal is never locked (it returns
+  `not_found`). Withdraw does the same for events and deals.
 - **Before the start** (stored `valid_from` is in the future), the rules are
   the same as publishing. Sending back the stored `validFrom` unchanged is
   always accepted by the "not before today" check.
@@ -450,14 +458,22 @@ Check order (first failure returned, nothing written):
 | 8 | `not_found` | No such event, not this organizer's, or not organizer-owned | `We couldn't find that listing.` |
 | 9 | `not_editable` | Status is not `published` | See the codes table above |
 | 10 | `not_found` | Event has no occurrence (should not happen) | `We couldn't find that listing.` |
-| 11 | `validation` | `timezone` is not `America/New_York` (no field errors) | `Only America/New_York is supported.` |
-| 12 | `validation` | Any field fails (see edit rules) | `Some fields need changes.` plus `fieldErrors` |
-| 13 | (no-op) | Nothing differs from the stored listing | Success, nothing written |
+| 11 | `not_editable` | The listing has ended: the latest `coalesce(ends_at, starts_at)` over its occurrences is at or before now | `This listing has ended, so it can't be edited.` |
+| 12 | `validation` | `timezone` is not `America/New_York` (no field errors) | `Only America/New_York is supported.` |
+| 13 | `validation` | Any field fails (see edit rules) | `Some fields need changes.` plus `fieldErrors` |
+| 14 | (no-op) | Nothing differs from the stored listing | Success, nothing written |
 
 Edit rules:
 
 - **Live only.** Only status `published` can be edited. Once a listing is
   withdrawn, removed or expired it cannot be edited again.
+- **Ended listings are not editable.** A `published` event whose latest
+  occurrence has ended (`coalesce(ends_at, starts_at) <= now()`, the test the
+  expiry job uses) returns `not_editable` with `This listing has ended, so it
+  can't be edited.` Withdrawing it is still allowed until the job marks it
+  expired. A started event that is still running stays editable under the
+  rules below. Note that dropping the end of a started event leaves it with no
+  end time, so it counts as ended from then on.
 - **Everything is editable while live**: `title`, `description`, `listingUrl`,
   `location`, `categoryIds` and `startsAt` / `endsAt`. Changing only the
   order of `categoryIds` counts as a change, because the first category is the
@@ -473,6 +489,16 @@ Edit rules:
   - `endsAt`, if set, must still be in the future, otherwise field error
     `The end must be in the future.`. The other `endsAt` rules still apply
     (`The end must be after the start.`, `Keep the event to 30 days or fewer.`).
+- **Changing the location clears the pin.** When `location` is in the changed
+  fields, `event_occurrences.coordinates` is set to null so a geocoded old
+  address does not keep its pin (readers use `coalesce(o.coordinates,
+  v.coordinates)`). A chosen venue then shows the venue's point, and a street
+  address stays off the Map until an admin sets coordinates again. An edit
+  that leaves the location alone keeps the coordinates.
+- **Only own rows are locked.** The row lock (`for no key update`) is taken
+  only on an event of this organizer with `source_type = 'amherst_connect'`, so
+  another organizer's or a Localist event is never locked; it returns
+  `not_found`. Withdraw does the same.
 - **No slot is used.** `organizer_publications` is not changed and
   `remainingThisWeek` is the current value.
 - **No-op update writes nothing**: when every field matches the stored
@@ -570,7 +596,7 @@ Item shape (one object per listing):
 | `updatedAt` | timestamptz | `events.updated_at` or `deals.updated_at` |
 | `statusChangedAt` | timestamptz or null | `status_changed_at`; null until the status changes |
 | `removalReason` | text or null | `status_reason`, only when `status` is `removed`; otherwise null |
-| `canEdit` | boolean | Status is `published`, the caller can manage the organizer, and the kill switch is on |
+| `canEdit` | boolean | Status is `published`, the listing has not ended (an event's latest `coalesce(ends_at, starts_at)`, a deal's `valid_until`, is in the future), the caller can manage the organizer, and the kill switch is on |
 | `canWithdraw` | boolean | Status is `published` and the caller can manage the organizer. The kill switch does not matter |
 | `saveCount` | int | Number of `bookmarks` rows for this event. A deal: always 0 (deals cannot be saved yet) |
 
