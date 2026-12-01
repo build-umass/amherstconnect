@@ -171,7 +171,22 @@ function buildTimeline() {
     });
   }
 
-  return { categories, venues, organizations, users, events, bookmarks, rsvps, eventUpdates, occurrenceUpdates, rsvpUpdates };
+  // Approvals come last so adding them never shifts the timestamps above.
+  const approvals = new Map(data.approvedOrganizers.map((approval) => [approval.n, next()]));
+
+  return {
+    categories,
+    venues,
+    organizations,
+    users,
+    events,
+    bookmarks,
+    rsvps,
+    eventUpdates,
+    occurrenceUpdates,
+    rsvpUpdates,
+    approvals,
+  };
 }
 
 function buildRows() {
@@ -214,16 +229,59 @@ function buildRows() {
     ...rowTimes(timeline.users.get(user.n)),
   }));
 
-  const organizations = data.organizations.map((org) => ({
-    id: uuid('organization', org.n),
-    name: org.name,
-    slug: org.slug,
-    description: org.description ?? null,
-    website_url: org.websiteUrl ?? null,
-    logo_url: null,
-    ...sourceColumns(org.source),
-    source_updated_at: org.source ? at(timeline.organizations.get(org.n)) : null,
-    ...rowTimes(timeline.organizations.get(org.n)),
+  const approvalFor = (orgN) => data.approvedOrganizers.find((approval) => approval.org === orgN);
+  const decidedAt = (approval) => at(timeline.approvals.get(approval.n));
+
+  // Written to the table, not the compatibility view, so approval can be set.
+  const organizers = data.organizations.map((org) => {
+    const approval = approvalFor(org.n);
+    return {
+      id: uuid('organization', org.n),
+      name: org.name,
+      slug: org.slug,
+      description: org.description ?? null,
+      website_url: org.websiteUrl ?? null,
+      logo_url: null,
+      ...sourceColumns(org.source),
+      source_updated_at: org.source ? at(timeline.organizations.get(org.n)) : null,
+      ...rowTimes(timeline.organizations.get(org.n)),
+      active: true,
+      approved_at: approval ? decidedAt(approval) : null,
+    };
+  });
+
+  const userByN = new Map(data.users.map((user) => [user.n, user]));
+
+  // The rows approve_organizer_application creates for an approved organizer.
+  const organizerMemberships = data.approvedOrganizers.map((approval) => ({
+    organizer_id: uuid('organization', approval.org),
+    profile_id: uuid('user', approval.applicant),
+    role: 'manager',
+    granted_at: decidedAt(approval),
+    updated_at: decidedAt(approval),
+    granted_by: uuid('user', approval.reviewer),
+    revoked_at: null,
+  }));
+
+  const organizerPublishingSettings = data.approvedOrganizers.map((approval) => ({
+    organizer_id: uuid('organization', approval.org),
+    weekly_cap: approval.weeklyCap,
+    updated_by: uuid('user', approval.reviewer),
+    updated_at: decidedAt(approval),
+  }));
+
+  const organizationContacts = data.approvedOrganizers.map((approval) => ({
+    organizer_id: uuid('organization', approval.org),
+    contact_email: userByN.get(approval.applicant).email,
+    updated_at: decidedAt(approval),
+  }));
+
+  const contentReviewerMemberships = data.contentReviewers.map((user) => ({
+    profile_id: uuid('user', user),
+    role: 'reviewer',
+    active: true,
+    granted_by: null,
+    ...rowTimes(timeline.users.get(user)),
   }));
 
   const venues = data.venues.map((venue) => ({
@@ -325,7 +383,23 @@ function buildRows() {
     ...rowTimes(timeline.rsvps.get(rsvp.n), timeline.rsvpUpdates.get(rsvp.n)),
   }));
 
-  return { authUsers, authIdentities, profiles, organizations, venues, categories, events, eventCategories, occurrences, bookmarks, rsvps };
+  return {
+    authUsers,
+    authIdentities,
+    profiles,
+    organizers,
+    organizerMemberships,
+    organizerPublishingSettings,
+    organizationContacts,
+    contentReviewerMemberships,
+    venues,
+    categories,
+    events,
+    eventCategories,
+    occurrences,
+    bookmarks,
+    rsvps,
+  };
 }
 
 // Catch data mistakes the database would otherwise only report at reset time,
@@ -347,6 +421,18 @@ function validate() {
     if ((occurrence.status ?? 'scheduled') !== 'scheduled') {
       throw new Error(`rsvp ${rsvp.n} must target a scheduled occurrence`);
     }
+  }
+
+  const userNumbers = new Set(data.users.map((user) => user.n));
+  for (const approval of data.approvedOrganizers) {
+    const org = data.organizations.find((candidate) => candidate.n === approval.org);
+    if (!org || org.source) throw new Error(`approval ${approval.n} must target an app organizer`);
+    if (!userNumbers.has(approval.applicant) || !data.contentReviewers.includes(approval.reviewer)) {
+      throw new Error(`approval ${approval.n} needs a known applicant and a content reviewer`);
+    }
+  }
+  for (const user of data.contentReviewers) {
+    if (!userNumbers.has(user)) throw new Error(`content reviewer ${user} is not a seed user`);
   }
 
   for (const event of data.events) {
@@ -374,7 +460,11 @@ begin;
 ${insert('auth.users', rows.authUsers, 'id')}
 ${insert('auth.identities', rows.authIdentities, 'id')}
 ${insert('public.profiles', rows.profiles, 'id')}
-${insert('public.organizations', rows.organizations, 'id')}
+${insert('public.organizers', rows.organizers, 'id')}
+${insert('public.organizer_memberships', rows.organizerMemberships, 'organizer_id, profile_id')}
+${insert('public.organizer_publishing_settings', rows.organizerPublishingSettings, 'organizer_id')}
+${insert('public.organization_contacts', rows.organizationContacts, 'organizer_id')}
+${insert('public.content_reviewer_memberships', rows.contentReviewerMemberships, 'profile_id')}
 ${insert('public.venues', rows.venues, 'id')}
 ${insert('public.categories', rows.categories, 'id')}
 ${insert('public.events', rows.events, 'id')}
