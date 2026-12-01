@@ -111,7 +111,7 @@ export function createLiveApplications({ element, button, repository, isActive }
             element('td', {}, open), element('td', {}, row.organizer_kind.replaceAll('_', ' ')),
             element('td', {}, date(row.created_at)), element('td', {}, label(row.status)));
         })));
-      left.append(element('div', { class: 'table-wrap', tabindex: '0' }, table));
+      left.append(element('div', { class: 'table-wrap application-table', tabindex: '0' }, table));
       if (rows.length === 500) left.append(element('p', { role: 'status' },
         'Showing up to 500 applications. Older applications may be outside this queue.'));
     }
