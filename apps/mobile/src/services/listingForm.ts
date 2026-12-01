@@ -458,8 +458,12 @@ export function prepareListing(
   };
 }
 
-export function validateListing(draft: ListingDraft, now: Date): FieldErrors {
-  const result = prepareListing(draft, { organizerId: '', requestKey: '' }, now);
+export function validateListing(
+  draft: ListingDraft,
+  now: Date,
+  options: Parameters<typeof prepareListing>[3] = {},
+): FieldErrors {
+  const result = prepareListing(draft, { organizerId: '', requestKey: '' }, now, options);
   return result.ok ? {} : result.errors;
 }
 

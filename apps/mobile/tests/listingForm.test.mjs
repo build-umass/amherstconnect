@@ -222,6 +222,16 @@ test('an edit with an unchanged future start, or a new future start, still passe
   assert.match(earlier.errors.startsAt, /passed/);
 });
 
+test('validateListing takes the same edit option as prepareListing', () => {
+  const running = { currentStartsAt: '2026-11-20T14:00:00.000Z' };
+  const draft = eventDraft({ startDate: '2026-11-20', startTime: '09:00', endDate: '2026-11-20', endTime: '12:00' });
+  assert.match(validateListing(draft, now).startsAt, /passed/);
+  assert.equal(validateListing(draft, now, running).startsAt, undefined);
+  assert.deepEqual(validateListing(draft, now, running), {});
+  const moved = validateListing(eventDraft({ startDate: '2026-12-05' }), now, running);
+  assert.equal(moved.startsAt, "This event has started, so its start time can't change.");
+});
+
 test('a running event cannot change its start and needs a future end', () => {
   const running = { currentStartsAt: '2026-11-20T14:00:00.000Z' };
   const moved = prepareListing(eventDraft({ startDate: '2026-12-05' }), ids, now, running);
