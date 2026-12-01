@@ -635,9 +635,12 @@ update organizer_memberships set revoked_at = null
 where organizer_id = 'b0000000-0000-4000-8000-000000000099' and profile_id = 'a0000000-0000-4000-8000-000000000007';
 
 -- An unrelated deal-type key cannot be replayed as an event.
+insert into deals (id, organizer_id, title, description, category_id, street_address, valid_from, valid_until, terms)
+values ('74000000-0000-4000-8000-0000000000d2', 'b0000000-0000-4000-8000-000000000099', 'Old deal', 'Fixture',
+  'd0000000-0000-4000-8000-000000000005', '1 Main Street', now() - interval '14 days', now() + interval '14 days', 'Fixture');
 insert into organizer_publications (organizer_id, request_key, listing_type, deal_id, week_start, counts_toward_cap, released_at)
-values ('b0000000-0000-4000-8000-000000000099', '74000000-0000-4000-8000-0000000000d1', 'deal', gen_random_uuid(),
-  publication_week_start(now() - interval '14 days'), true, null);
+values ('b0000000-0000-4000-8000-000000000099', '74000000-0000-4000-8000-0000000000d1', 'deal',
+  '74000000-0000-4000-8000-0000000000d2', publication_week_start(now() - interval '14 days'), true, null);
 set local role authenticated;
 select pg_temp.as_user('a0000000-0000-4000-8000-000000000007');
 select is(pg_temp.pub(pg_temp.input(jsonb_build_object('requestKey', '74000000-0000-4000-8000-0000000000d1'))) ->> 'message',
@@ -677,15 +680,15 @@ select is(pg_temp.pub(pg_temp.input(jsonb_build_object('organizerId', '73000000-
   jsonb_build_object('ok', false, 'code', 'weekly_cap_reached', 'message', 'Posting is paused for this organizer.'),
   'a cap of 0 refuses every listing');
 
--- ── Reviewer removal still audits through the generic trigger ────────────────
+-- ── Reviewer removal ─────────────────────────────────────────────────────────
 
 select pg_temp.as_user('a0000000-0000-4000-8000-000000000008');
 select lives_ok($$select remove_organizer_event(pg_temp.event_of('74000000-0000-4000-8000-000000000003'))$$,
   'a reviewer can still remove an organizer event');
 reset role;
-select is((select count(*) from audit_log where action = 'event_update'
+select is((select count(*) from audit_log where action = 'listing_removed'
     and event_id = pg_temp.event_of('74000000-0000-4000-8000-000000000003')), 1::bigint,
-  'removal writes event_update as before');
+  'removal writes listing_removed (2.3 replaced the generic event_update row)');
 select is((select count(*) from organizer_publications where event_id = pg_temp.event_of('74000000-0000-4000-8000-000000000003')
     and counts_toward_cap), 1::bigint, 'removal does not give the slot back');
 

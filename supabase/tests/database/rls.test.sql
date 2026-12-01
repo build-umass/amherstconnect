@@ -31,7 +31,8 @@ truncate
   public.organizers,
   public.profiles,
   public.organizer_publications,
-  public.app_config;
+  public.app_config,
+  public.deals;
 
 create function pg_temp.statement_denied(statement text)
 returns boolean
@@ -295,7 +296,8 @@ select ok(
       'bookmarks',
       'rsvps',
       'organizer_publications',
-      'app_config'
+      'app_config',
+      'deals'
     ]) as protected_tables(table_name)
     where has_table_privilege('anon', format('public.%I', table_name), 'SELECT')
        or has_table_privilege('anon', format('public.%I', table_name), 'INSERT')
@@ -325,7 +327,8 @@ select ok(
       'bookmarks',
       'rsvps',
       'organizer_publications',
-      'app_config'
+      'app_config',
+      'deals'
     ]) as backend_tables(table_name)
     where not has_table_privilege('service_role', format('public.%I', table_name), 'SELECT')
        or not has_table_privilege('service_role', format('public.%I', table_name), 'INSERT')
