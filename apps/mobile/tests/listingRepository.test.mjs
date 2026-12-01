@@ -142,6 +142,9 @@ test('fixture venue IDs match supabase/seed.sql', () => {
 // ---------------------------------------------------------------------------
 // update, withdraw, list
 
+// Tuesday of the week of the fixture events' publish; the events start later.
+const NOW = () => new Date('2026-12-01T15:00:00.000Z');
+
 const { requestKey: _unused, ...editFields } = event('unused');
 const edit = (listingId, overrides = {}) => ({ ...editFields, listingId, ...overrides });
 const withdrawal = (listingId, overrides = {}) => ({
@@ -152,7 +155,7 @@ const withdrawal = (listingId, overrides = {}) => ({
 });
 
 test('updateEvent replaces the stored listing and keeps its request key and slot', async () => {
-  const repo = createFixtureListingRepository({ delayMs: 0 });
+  const repo = createFixtureListingRepository({ delayMs: 0, now: NOW });
   const posted = await repo.publishEvent(event('k1'));
   const result = await repo.updateEvent(edit(posted.listingId, { title: 'New title', categoryIds: [FIXTURE_CATEGORIES[2].id] }));
   assert.deepEqual(result, { ok: true, listingId: posted.listingId, remainingThisWeek: 1 });
@@ -164,7 +167,7 @@ test('updateEvent replaces the stored listing and keeps its request key and slot
 });
 
 test('updateEvent refuses other organizers, unknown ids, deals and withdrawn listings', async () => {
-  const repo = createFixtureListingRepository({ delayMs: 0 });
+  const repo = createFixtureListingRepository({ delayMs: 0, now: NOW });
   const posted = await repo.publishEvent(event('k1'));
   const deal = await repo.publishDeal({ ...event('k2'), categoryId: 'c', validFrom: 'a', validUntil: 'b', terms: 't', eligibilityNote: null });
   assert.equal((await repo.updateEvent(edit(posted.listingId, { organizerId: 'someone-else' }))).code, 'not_member');
@@ -175,7 +178,7 @@ test('updateEvent refuses other organizers, unknown ids, deals and withdrawn lis
 });
 
 test('withdrawListing gives the slot back once and is safe to repeat', async () => {
-  const repo = createFixtureListingRepository({ delayMs: 0 });
+  const repo = createFixtureListingRepository({ delayMs: 0, now: NOW });
   const posted = await repo.publishEvent(event('k1'));
   assert.equal(posted.remainingThisWeek, 1);
   const first = await repo.withdrawListing(withdrawal(posted.listingId));
@@ -187,7 +190,7 @@ test('withdrawListing gives the slot back once and is safe to repeat', async () 
 });
 
 test('withdrawListing never goes above the weekly cap', async () => {
-  const repo = createFixtureListingRepository({ delayMs: 0, weeklyCap: 3, remainingThisWeek: 3 });
+  const repo = createFixtureListingRepository({ delayMs: 0, now: NOW, weeklyCap: 3, remainingThisWeek: 3 });
   const posted = await repo.publishEvent(event('k1'));
   await repo.publishEvent(event('k2'));
   await repo.withdrawListing(withdrawal(posted.listingId));
@@ -195,25 +198,95 @@ test('withdrawListing never goes above the weekly cap', async () => {
 });
 
 test('withdrawListing refuses other organizers, unknown ids and a mismatched type', async () => {
-  const repo = createFixtureListingRepository({ delayMs: 0 });
+  const repo = createFixtureListingRepository({ delayMs: 0, now: NOW });
   const posted = await repo.publishEvent(event('k1'));
   assert.equal((await repo.withdrawListing(withdrawal(posted.listingId, { organizerId: 'someone-else' }))).code, 'not_member');
   assert.equal((await repo.withdrawListing(withdrawal('f1000000-0000-4000-8000-0000000000ff'))).code, 'not_found');
   assert.equal((await repo.withdrawListing(withdrawal(posted.listingId, { listingType: 'deal' }))).code, 'not_found');
 });
 
-test('a simulated error fails update and withdraw without changing anything', async () => {
-  const repo = createFixtureListingRepository({ delayMs: 0 });
+test('a simulated error fails update and withdraw per operation, without changing anything', async () => {
+  const repo = createFixtureListingRepository({ delayMs: 0, now: NOW });
   const posted = await repo.publishEvent(event('k1'));
+  // Kill switch: editing is refused, taking the listing down is not.
   repo.simulateError('organizer_content_disabled');
   assert.equal((await repo.updateEvent(edit(posted.listingId, { title: 'X' }))).code, 'organizer_content_disabled');
-  assert.equal((await repo.withdrawListing(withdrawal(posted.listingId))).code, 'organizer_content_disabled');
   assert.equal(repo.published[0].input.title, 'Author reading');
-  assert.equal((await repo.getPublishingContext(FIXTURE_ORGANIZER_ID)).remainingThisWeek, 1);
+  const down = await repo.withdrawListing(withdrawal(posted.listingId));
+  assert.deepEqual(down, { ok: true, listingId: posted.listingId, remainingThisWeek: 2 });
+  assert.equal((await repo.listMyListings(FIXTURE_ORGANIZER_ID))[0].status, 'withdrawn');
+});
+
+test('update fails on network, unknown, posting_revoked, kill switch and validation; withdraw on network, unknown and posting_revoked', async () => {
+  const updateFails = ['network', 'unknown', 'posting_revoked', 'organizer_content_disabled', 'validation'];
+  const withdrawFails = ['network', 'unknown', 'posting_revoked'];
+  for (const code of ['network', 'unknown', 'posting_revoked', 'organizer_content_disabled', 'validation']) {
+    const repo = createFixtureListingRepository({ delayMs: 0, now: NOW });
+    const posted = await repo.publishEvent(event('k1'));
+    repo.simulateError(code);
+    assert.equal((await repo.updateEvent(edit(posted.listingId))).code, updateFails.includes(code) ? code : undefined, `update ${code}`);
+    const result = await repo.withdrawListing(withdrawal(posted.listingId));
+    if (withdrawFails.includes(code)) {
+      assert.equal(result.code, code, `withdraw ${code}`);
+      assert.equal(repo.published.length, 1);
+      repo.simulateError(null);
+      assert.equal((await repo.listMyListings(FIXTURE_ORGANIZER_ID))[0].status, 'live', `${code} left it live`);
+    } else {
+      assert.equal(result.ok, true, `withdraw ${code}`);
+    }
+  }
+});
+
+test('weekly_cap_reached, not_member, not_found and not_editable never fail update or withdraw', async () => {
+  for (const code of ['weekly_cap_reached', 'not_member', 'not_found', 'not_editable']) {
+    const repo = createFixtureListingRepository({ delayMs: 0, now: NOW });
+    const posted = await repo.publishEvent(event('k1'));
+    repo.simulateError(code);
+    assert.equal((await repo.updateEvent(edit(posted.listingId, { title: 'Y' }))).ok, true, `update ${code}`);
+    assert.equal((await repo.withdrawListing(withdrawal(posted.listingId))).ok, true, `withdraw ${code}`);
+  }
+});
+
+test('withdrawing gives the slot back only for a listing published this week that has not started', async () => {
+  let clock = new Date('2026-12-01T15:00:00.000Z'); // Tuesday
+  const repo = createFixtureListingRepository({ delayMs: 0, now: () => clock, remainingThisWeek: 3 });
+  const upcoming = await repo.publishEvent(event('k1', { startsAt: '2026-12-05T23:00:00.000Z' }));
+  const started = await repo.publishEvent(event('k2', { startsAt: '2026-12-02T15:00:00.000Z' }));
+  const lastWeek = await repo.publishEvent(event('k3', { startsAt: '2026-12-20T23:00:00.000Z' }));
+  assert.equal(lastWeek.remainingThisWeek, 0);
+
+  clock = new Date('2026-12-03T15:00:00.000Z'); // Thursday: k2 has started
+  assert.equal((await repo.withdrawListing(withdrawal(started.listingId))).remainingThisWeek, 0);
+  assert.equal((await repo.withdrawListing(withdrawal(upcoming.listingId))).remainingThisWeek, 1);
+  // Withdrawing again changes nothing.
+  assert.equal((await repo.withdrawListing(withdrawal(upcoming.listingId))).remainingThisWeek, 1);
+
+  clock = new Date('2026-12-07T15:00:00.000Z'); // The next Monday-week: published last week
+  assert.equal((await repo.withdrawListing(withdrawal(lastWeek.listingId))).remainingThisWeek, 1);
+  const listings = await repo.listMyListings(FIXTURE_ORGANIZER_ID);
+  assert.deepEqual(listings.map((l) => l.status), ['withdrawn', 'withdrawn', 'withdrawn']);
+});
+
+test('a deal gives its slot back only before its validFrom', async () => {
+  let clock = new Date('2026-12-01T15:00:00.000Z');
+  const repo = createFixtureListingRepository({ delayMs: 0, now: () => clock, remainingThisWeek: 3 });
+  const deal = (key, validFrom) => ({
+    ...event(key),
+    categoryId: FIXTURE_CATEGORIES[1].id,
+    validFrom,
+    validUntil: '2026-12-31T05:00:00.000Z',
+    terms: 'Show a student ID.',
+    eligibilityNote: null,
+  });
+  const future = await repo.publishDeal(deal('d1', '2026-12-04T05:00:00.000Z'));
+  const live = await repo.publishDeal(deal('d2', '2026-11-30T05:00:00.000Z'));
+  assert.equal(live.remainingThisWeek, 1);
+  assert.equal((await repo.withdrawListing(withdrawal(live.listingId, { listingType: 'deal' }))).remainingThisWeek, 1);
+  assert.equal((await repo.withdrawListing(withdrawal(future.listingId, { listingType: 'deal' }))).remainingThisWeek, 2);
 });
 
 test('listMyListings shows live listings first, then by start time, with withdrawn status', async () => {
-  const repo = createFixtureListingRepository({ delayMs: 0, remainingThisWeek: 3 });
+  const repo = createFixtureListingRepository({ delayMs: 0, now: NOW, remainingThisWeek: 3 });
   const early = await repo.publishEvent(event('k1', { title: 'Early', startsAt: '2026-12-05T23:00:00.000Z' }));
   const late = await repo.publishEvent(event('k2', { title: 'Late', startsAt: '2026-12-20T23:00:00.000Z', location: { venueId: FIXTURE_VENUES[5].id, streetAddress: null } }));
   const gone = await repo.publishEvent(event('k3', { title: 'Gone', startsAt: '2026-12-30T23:00:00.000Z' }));
@@ -236,7 +309,7 @@ test('listMyListings shows live listings first, then by start time, with withdra
 });
 
 test('listMyListings reflects edits and returns copies', async () => {
-  const repo = createFixtureListingRepository({ delayMs: 0 });
+  const repo = createFixtureListingRepository({ delayMs: 0, now: NOW });
   const posted = await repo.publishEvent(event('k1'));
   await repo.updateEvent(edit(posted.listingId, { title: 'Renamed', endsAt: '2026-12-06T01:00:00.000Z' }));
   const [listing] = await repo.listMyListings(FIXTURE_ORGANIZER_ID);
@@ -247,7 +320,7 @@ test('listMyListings reflects edits and returns copies', async () => {
 });
 
 test('listMyListings throws for a non-member organizer and for simulated network/unknown errors', async () => {
-  const repo = createFixtureListingRepository({ delayMs: 0 });
+  const repo = createFixtureListingRepository({ delayMs: 0, now: NOW });
   await repo.publishEvent(event('k1'));
   await assert.rejects(repo.listMyListings('someone-else'), /Could not load your listings/);
   for (const code of ['network', 'unknown']) {
@@ -259,7 +332,7 @@ test('listMyListings throws for a non-member organizer and for simulated network
 });
 
 test('listMyListings turns off canEdit/canWithdraw to match simulated server blocks', async () => {
-  const repo = createFixtureListingRepository({ delayMs: 0 });
+  const repo = createFixtureListingRepository({ delayMs: 0, now: NOW });
   await repo.publishEvent(event('k1'));
   repo.simulateError('organizer_content_disabled');
   let [listing] = await repo.listMyListings(FIXTURE_ORGANIZER_ID);
@@ -269,14 +342,16 @@ test('listMyListings turns off canEdit/canWithdraw to match simulated server blo
   [listing] = await repo.listMyListings(FIXTURE_ORGANIZER_ID);
   assert.equal(listing.canEdit, false);
   assert.equal(listing.canWithdraw, false);
-  repo.simulateError('weekly_cap_reached');
-  [listing] = await repo.listMyListings(FIXTURE_ORGANIZER_ID);
-  assert.equal(listing.canEdit, true);
-  assert.equal(listing.canWithdraw, true);
+  for (const code of ['weekly_cap_reached', 'validation']) {
+    repo.simulateError(code);
+    [listing] = await repo.listMyListings(FIXTURE_ORGANIZER_ID);
+    assert.equal(listing.canEdit, true, code);
+    assert.equal(listing.canWithdraw, true, code);
+  }
 });
 
 test('a deal in the fixture list carries its deal-only fields', async () => {
-  const repo = createFixtureListingRepository({ delayMs: 0 });
+  const repo = createFixtureListingRepository({ delayMs: 0, now: NOW });
   await repo.publishDeal({
     ...event('d1'),
     categoryId: FIXTURE_CATEGORIES[1].id,
