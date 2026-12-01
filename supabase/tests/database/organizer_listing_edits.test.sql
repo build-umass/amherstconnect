@@ -385,13 +385,13 @@ set local role authenticated;
 select pg_temp.as_user('a0000000-0000-4000-8000-000000000007');
 select is(
   pg_temp.upd(pg_temp.event_of('e4000000-0000-4000-8000-000000000002'),
-    jsonb_build_object('title', 'Started Show', 'startsAt', pg_temp.iso(interval '3 days'))),
+    jsonb_build_object('title', 'Started Show', 'startsAt', pg_temp.iso(interval '3 days'), 'endsAt', pg_temp.iso(interval '3 days 1 hour'))),
   jsonb_build_object('ok', false, 'code', 'validation', 'message', 'Some fields need changes.',
     'fieldErrors', jsonb_build_object('startsAt', 'This event has started, so its start time can''t change.')),
   'the start of a started event cannot change');
 select is(
   pg_temp.upd(pg_temp.event_of('e4000000-0000-4000-8000-000000000002'),
-    jsonb_build_object('title', 'Started Show', 'startsAt', pg_temp.iso(interval '-30 minutes'))) -> 'fieldErrors',
+    jsonb_build_object('title', 'Started Show', 'startsAt', pg_temp.iso(interval '-30 minutes'), 'endsAt', pg_temp.iso(interval '2 hours'))) -> 'fieldErrors',
   jsonb_build_object('startsAt', 'This event has started, so its start time can''t change.'),
   'moving the start of a started event is rejected whichever way');
 select is(
@@ -409,18 +409,34 @@ select is(
   'the end of a started event must be in the future');
 select is(
   pg_temp.upd(pg_temp.event_of('e4000000-0000-4000-8000-000000000002'),
-    jsonb_build_object('title', 'Started Show Live', 'startsAt', 'not a time')) -> 'fieldErrors',
+    jsonb_build_object('title', 'Started Show Live', 'startsAt', 'not a time', 'endsAt', pg_temp.iso(interval '2 hours'))) -> 'fieldErrors',
   jsonb_build_object('startsAt', 'Choose a start date and time.'),
   'an unreadable start on a started event is a normal field error');
 select is(
   pg_temp.upd(pg_temp.event_of('e4000000-0000-4000-8000-000000000002'),
     jsonb_build_object('title', 'Started Show Live', 'startsAt', pg_temp.stored_start(pg_temp.event_of('e4000000-0000-4000-8000-000000000002')),
-      'endsAt', null)) ->> 'ok',
-  'true', 'a started event can drop its end');
--- With no end time the event ended when it started, so it is history now.
+      'endsAt', null)),
+  jsonb_build_object('ok', false, 'code', 'validation', 'message', 'Some fields need changes.',
+    'fieldErrors', jsonb_build_object('endsAt', 'An event that has started needs an end time in the future.')),
+  'a started event cannot drop its end');
 select is(
   pg_temp.upd(pg_temp.event_of('e4000000-0000-4000-8000-000000000002'),
-    jsonb_build_object('title', 'Started Show Live Again', 'startsAt', pg_temp.stored_start(pg_temp.event_of('e4000000-0000-4000-8000-000000000002')))),
+    jsonb_build_object('title', 'Started Show Live', 'startsAt', pg_temp.stored_start(pg_temp.event_of('e4000000-0000-4000-8000-000000000002'))))
+    -> 'fieldErrors',
+  jsonb_build_object('endsAt', 'An event that has started needs an end time in the future.'),
+  'a started event cannot leave its end out either');
+select is((select ends_at is not null from event_occurrences where event_id = pg_temp.event_of('e4000000-0000-4000-8000-000000000002')), true,
+  'the refused edit left the end in place');
+-- An event that started with no end time (no longer possible through an edit)
+-- has ended, so it is history.
+reset role;
+update event_occurrences set ends_at = null where event_id = pg_temp.event_of('e4000000-0000-4000-8000-000000000002');
+set local role authenticated;
+select pg_temp.as_user('a0000000-0000-4000-8000-000000000007');
+select is(
+  pg_temp.upd(pg_temp.event_of('e4000000-0000-4000-8000-000000000002'),
+    jsonb_build_object('title', 'Started Show Live Again', 'startsAt', pg_temp.stored_start(pg_temp.event_of('e4000000-0000-4000-8000-000000000002')),
+      'endsAt', pg_temp.iso(interval '2 hours'))),
   jsonb_build_object('ok', false, 'code', 'not_editable', 'message', 'This listing has ended, so it can''t be edited.'),
   'a started event with no end time has ended and is not editable');
 select is(pg_temp.remaining(), (select remaining from before_edit) - 1,

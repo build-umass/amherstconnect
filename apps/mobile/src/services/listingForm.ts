@@ -326,7 +326,7 @@ export function prepareListing(
    * Editing only: the stored start (ISO): startsAt for an event, validFrom for
    * a deal. Sending it back unchanged is always allowed, and once it has
    * passed the listing is running, so the start can't change and an event's end
-   * must still be in the future (as listing_validate_event / _deal).
+   * is required and must be in the future (as listing_validate_event / _deal).
    */
   options: { currentStartsAt?: string } = {},
 ): PreparedListing {
@@ -385,7 +385,10 @@ export function prepareListing(
     }
 
     let endsAt: Date | null = null;
-    if (draft.endDate || draft.endTime) {
+    if (started && !draft.endDate && !draft.endTime) {
+      // Dropping the end of a started event would end it on the spot.
+      errors.endsAt = 'An event that has started needs an end time in the future.';
+    } else if (draft.endDate || draft.endTime) {
       if (!draft.endDate || !draft.endTime) {
         errors.endsAt = 'Choose both an end date and time, or leave both empty.';
       } else {

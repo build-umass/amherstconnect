@@ -207,7 +207,8 @@ test('event end is optional, needs date and time together, and must be after sta
 // --- Editing an event (currentStartsAt) -----------------------------------
 
 test('an edit may keep a past start, but a plain publish may not', () => {
-  const past = eventDraft({ startDate: '2026-11-20', startTime: '09:00' }); // 14:00Z, before `now`
+  // 14:00Z, before `now`; a started event needs a future end.
+  const past = eventDraft({ startDate: '2026-11-20', startTime: '09:00', endDate: '2026-11-20', endTime: '12:00' });
   assert.match(validateListing(past, now).startsAt, /passed/);
   const kept = prepareListing(past, ids, now, { currentStartsAt: '2026-11-20T14:00:00Z' });
   assert.equal(kept.ok, true);
@@ -243,10 +244,20 @@ test('a running event cannot change its start and needs a future end', () => {
   const pastEnd = prepareListing(eventDraft({ ...base, endDate: '2026-11-20', endTime: '09:30' }), ids, now, running);
   assert.equal(pastEnd.errors.endsAt, 'The end must be in the future.');
   assert.equal(pastEnd.errors.startsAt, undefined);
+  const noEnd = prepareListing(eventDraft(base), ids, now, running);
+  assert.equal(noEnd.errors.endsAt, 'An event that has started needs an end time in the future.');
+  assert.equal(noEnd.errors.startsAt, undefined);
+  assert.equal(
+    validateListing(eventDraft(base), now, running).endsAt,
+    'An event that has started needs an end time in the future.',
+  );
+  // Before the start, or when publishing, the end stays optional.
+  const upcoming = { currentStartsAt: '2026-12-05T23:00:00.000Z' };
+  assert.equal(prepareListing(eventDraft(), ids, now, upcoming).ok, true);
   const futureEnd = prepareListing(eventDraft({ ...base, endDate: '2026-11-20', endTime: '12:00' }), ids, now, running);
   assert.equal(futureEnd.ok, true);
   assert.equal(futureEnd.submission.input.endsAt, '2026-11-20T17:00:00.000Z');
-  assert.equal(prepareListing(eventDraft(base), ids, now, running).ok, true);
+  assert.equal(prepareListing(eventDraft(base), ids, now, running).ok, false);
   // End before start still reports the start rule first.
   const beforeStart = prepareListing(eventDraft({ ...base, endDate: '2026-11-20', endTime: '08:00' }), ids, now, running);
   assert.equal(beforeStart.errors.endsAt, 'The end must be after the start.');

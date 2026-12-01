@@ -251,7 +251,10 @@ begin
   end if;
 
   v_raw := p_input -> 'endsAt';
-  if v_raw is not null and jsonb_typeof(v_raw) <> 'null' then
+  if (v_raw is null or jsonb_typeof(v_raw) = 'null') and p_locked_starts_at is not null then
+    -- Dropping the end of a started event would end it on the spot.
+    v_errors := v_errors || jsonb_build_object('endsAt', 'An event that has started needs an end time in the future.');
+  elsif v_raw is not null and jsonb_typeof(v_raw) <> 'null' then
     v_ends := case when jsonb_typeof(v_raw) = 'string' then public.listing_parse_timestamptz(v_raw #>> '{}') end;
     if v_ends is null or (v_starts is not null and v_ends <= v_starts) then
       v_errors := v_errors || jsonb_build_object('endsAt', 'The end must be after the start.');
