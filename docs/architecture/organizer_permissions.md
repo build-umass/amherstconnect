@@ -35,16 +35,16 @@ separately authorized rollout. AC-101 is additive to that history.
 - `public.organizations` is a compatibility view over the same catalog for existing
   importer/seed transport. It contains only the old public catalog columns and
   honors underlying RLS. Existing feed RPC filter/output names stay compatible.
-- Members can create drafts and edit allowed fields on their own drafts.
-  Since Task 2.1 they can no longer update a published event directly
-  (`organizer_event_update` requires `status = 'draft'`); Task 2.2 adds
-  `update_organizer_event` for that. Direct writes cannot change event status
-  or ownership.
-  New organizer listings are not written directly: publishing goes through
-  `publish_organizer_event` (Task 2.1), which checks membership, the kill
-  switch, posting access and the weekly cap before it writes. See
-  `docs/architecture/organizer_publishing_api.md`. Withdrawal, updates and
-  deals are described there as drafts for Tasks 2.2 and 2.3.
+- Organizers have no direct write path to `events`. Since Task 2.2 the
+  `authenticated` role has no INSERT or UPDATE column grants on `events`, and
+  the policies `organizer_event_insert` and `organizer_event_update` are
+  dropped (Task 2.1 had narrowed the update policy to drafts). Every write goes
+  through an RPC that checks membership, the kill switch, posting access and
+  the weekly cap before it writes: `publish_organizer_event` (Task 2.1),
+  `update_organizer_event` and `withdraw_organizer_listing` (Task 2.2).
+  `list_my_organizer_listings` reads the organizer's own listings. See
+  `docs/architecture/organizer_publishing_api.md`. Deals are described there as
+  draft for Task 2.3.
   The publishing task must publish events and create occurrences through the
   shared-cap transaction. Reviewers can archive a published organizer event
   with `remove_organizer_event(p_event_id)`. Students cannot read events
