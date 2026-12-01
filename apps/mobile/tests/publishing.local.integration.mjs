@@ -218,7 +218,8 @@ test('parallel publishes with distinct keys never exceed the weekly cap', async 
   const categories = await organizer.rpc('listing_categories', {});
   const categoryIds = [categories.data[0].id];
 
-  // Separate sessions and clients so the eight calls are separate HTTP requests.
+  // Separate clients around one shared signed-in session, so the eight calls
+  // are separate HTTP requests.
   const publishers = await Promise.all(Array.from({ length: 8 }, () => signedIn(ORGANIZER_EMAIL)));
   const results = await Promise.all(publishers.map((client, index) => publish(client, eventInput({
     categoryIds,

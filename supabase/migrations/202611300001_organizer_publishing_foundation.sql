@@ -345,9 +345,11 @@ $$;
 -- whitespace such as U+0085 anywhere in the link, and any host character
 -- outside letters, digits, '.', '_', '~', '-' and non-ASCII letters (so a
 -- quote, '!' or a percent escape such as https://exa%2Ecom/ fails here even
--- though the app's URL parser accepts it). The app rejects hosts the server
--- accepts only if URL() throws, for example <, ^ and |. Those are
--- server-only rejections.
+-- though the app's URL parser accepts it). Non-ASCII control, bidi and
+-- formatting characters, and fullwidth look-alikes of ASCII punctuation such
+-- as U+FF1C, are rejected too (see the negative check below), so a host like
+-- https://exa<mple.com/ is invalid whether it is written in ASCII or
+-- fullwidth form.
 create function public.listing_url_is_valid(p_url text)
 returns boolean
 language plpgsql
@@ -367,14 +369,23 @@ begin
   if v_authority is null or v_authority = '' or position('@' in v_authority) > 0 then
     return false;
   end if;
-  -- Host characters: ASCII letters and digits, '.', '_', '~', '-', and any
-  -- non-ASCII character (internationalized domain names). Everything else, such
-  -- as <, ^, |, a quote or a percent escape, is rejected.
+  -- Host characters: ASCII letters and digits, '.', '_', '~', '-', and
+  -- non-ASCII characters (internationalized domain names), minus the ones
+  -- excluded below. Everything else, such as <, ^, |, a quote or a percent
+  -- escape, is rejected.
   v_parts := regexp_match(v_authority, '^((?:[[:alnum:]._~-]|[^\u0001-\u007f])+)(?::([0-9]{1,5}))?$');
   if v_parts is null then
     return false;
   end if;
   v_host := v_parts[1];
+  -- Reject non-ASCII characters that are not letters: C1 controls (U+0080-009F),
+  -- zero-width and bidi marks (U+200B-200F), bidi embeddings and overrides
+  -- (U+202A-202E), word joiner, invisible operators and bidi isolates
+  -- (U+2060-206F), the byte order mark (U+FEFF), and fullwidth look-alikes of
+  -- ASCII punctuation (U+FF00-FF0F, FF1A-FF20, FF3B-FF40, FF5B-FF65).
+  if v_host ~ '[\u0080-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff\uff00-\uff0f\uff1a-\uff20\uff3b-\uff40\uff5b-\uff65]' then
+    return false;
+  end if;
   if position('.' in v_host) = 0 or v_host like '.%' or v_host like '%.' or v_host like '%..%' then
     return false;
   end if;
