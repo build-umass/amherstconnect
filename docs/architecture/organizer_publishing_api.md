@@ -726,7 +726,8 @@ deals). Saved-event reminders also skip hidden events: an event of a revoked
 organizer, or an organizer event while the switch is off, produces no
 reminder, is not claimed by `claim_saved_event_deliveries` (so its delivery
 attempts are not used up while it is hidden, and it is sent once the event is
-visible again), and a reminder already claimed is no longer sent.
+visible again only if the reminder was already queued and the occurrence has
+not started by then), and a reminder already claimed is no longer sent.
 
 Reviewers see these listings as `hidden` in `reviewer_list_listings` (or
 `expired`, once their end has passed).
