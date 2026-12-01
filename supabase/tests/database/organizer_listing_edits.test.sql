@@ -686,6 +686,34 @@ select is((select details ->> 'slotRestored' from audit_log where action = 'list
 select is((select status from events where id = pg_temp.event_of('e4000000-0000-4000-8000-0000000000b1')), 'withdrawn',
   'the old listing is withdrawn');
 
+-- A listing published this week that has already started gives no slot back;
+-- withdrawing it still succeeds.
+set local role authenticated;
+select pg_temp.as_user('a0000000-0000-4000-8000-000000000007');
+select is(pg_temp.pub(pg_temp.input(jsonb_build_object('requestKey', 'e4000000-0000-4000-8000-0000000000b2',
+    'title', 'Already Started'))) ->> 'ok', 'true', 'the organizer publishes a listing that will have started');
+reset role;
+update event_occurrences set starts_at = now() - interval '2 hours'
+where event_id = pg_temp.event_of('e4000000-0000-4000-8000-0000000000b2');
+set local role authenticated;
+select pg_temp.as_user('a0000000-0000-4000-8000-000000000007');
+create temporary table before_started as select pg_temp.remaining() as remaining;
+grant select on before_started to authenticated;
+select is(pg_temp.wd(pg_temp.event_of('e4000000-0000-4000-8000-0000000000b2')),
+  jsonb_build_object('ok', true, 'listingId', pg_temp.event_of('e4000000-0000-4000-8000-0000000000b2'),
+    'remainingThisWeek', (select remaining from before_started)),
+  'withdrawing a same-week listing that has started succeeds without returning a slot');
+reset role;
+select results_eq(
+  $$select counts_toward_cap, released_at is null from organizer_publications
+    where request_key = 'e4000000-0000-4000-8000-0000000000b2'$$,
+  $$values (true, true)$$, 'the ledger row of a started listing still counts');
+select is((select details ->> 'slotRestored' from audit_log where action = 'listing_withdrawn'
+    and event_id = pg_temp.event_of('e4000000-0000-4000-8000-0000000000b2')), 'false',
+  'the audit row records no slot restored for a started listing');
+select is((select status from events where id = pg_temp.event_of('e4000000-0000-4000-8000-0000000000b2')), 'withdrawn',
+  'the started listing is withdrawn');
+
 -- A legacy live event with no ledger row can be withdrawn too; the kill switch
 -- does not block withdrawing.
 update app_config set value = 'false' where key = 'organizer_content_enabled';

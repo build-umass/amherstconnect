@@ -39,9 +39,13 @@ separately authorized rollout. AC-101 is additive to that history.
   `authenticated` role has no INSERT or UPDATE column grants on `events`, and
   the policies `organizer_event_insert` and `organizer_event_update` are
   dropped (Task 2.1 had narrowed the update policy to drafts). Every write goes
-  through an RPC that checks membership, the kill switch, posting access and
-  the weekly cap before it writes: `publish_organizer_event` (Task 2.1),
-  `update_organizer_event` and `withdraw_organizer_listing` (Task 2.2).
+  through an RPC that checks membership and posting access before it writes.
+  The other checks differ by operation: `publish_organizer_event` (Task 2.1)
+  checks both the kill switch and the weekly cap; `update_organizer_event`
+  (Task 2.2) checks the kill switch but uses no slot, so no cap;
+  `withdraw_organizer_listing` (Task 2.2) checks neither, but a revoked
+  organizer is refused. Withdrawing returns the slot only for a listing
+  published this week and not yet started.
   `list_my_organizer_listings` reads the organizer's own listings. See
   `docs/architecture/organizer_publishing_api.md`. Deals are described there as
   draft for Task 2.3.

@@ -25,11 +25,11 @@ All operations need a signed-in Supabase user unless noted.
 |---|---|---|
 | Live (`published`) | Published, visible to students. Shown as `live` by `list_my_organizer_listings` | Implemented |
 | Withdrawn (`withdrawn`) | Organizer took it down (`withdraw_organizer_listing`) | Implemented (2.2) |
-| Removed (`removed`) | Reviewer archived it (`remove_organizer_event`) | Existing AC-101 operation |
+| Removed (`removed`) | A reviewer removed it | Status value exists (2.2). Until 2.3, `remove_organizer_event` (AC-101) still writes `archived`, so nothing writes `removed` yet (see Known gaps) |
 | Expired (`expired`) | Past its end | Status value exists (2.2); nothing sets it yet |
 
 Publishing creates an `events` row with `status = 'published'`. Only a
-withdrawal in the same week gives the slot back; removal and expiry never do
+withdrawal of a listing published this week that has not yet started gives the slot back; removal and expiry never do
 (see the week and cap section).
 
 `withdrawn`, `removed` and `expired` are real `events.status` values (2.2).
@@ -332,11 +332,14 @@ Check order (first failure returned, nothing written):
   the current `remainingThisWeek` and writes nothing.
 - **Effects** of a first withdrawal: `events.status = 'withdrawn'`,
   `status_changed_at` and `status_changed_by` set, `status_reason` cleared.
-- **Slot.** The slot comes back only if the listing was published this week:
-  its `organizer_publications` row has `counts_toward_cap` set and
-  `week_start` equal to the current week. Then `counts_toward_cap` becomes
-  false and `released_at` is set. A listing from an earlier week gives nothing
-  back. Removal and expiry never give a slot back.
+- **Slot.** The slot comes back only if the listing was published this week
+  and has not yet started: its `organizer_publications` row has
+  `counts_toward_cap` set and `week_start` equal to the current week, and the
+  earliest `event_occurrences.starts_at` of the event is later than now. Then
+  `counts_toward_cap` becomes false and `released_at` is set. A listing from an
+  earlier week, or one that has already started, can still be withdrawn but
+  gives nothing back (`slotRestored` is false). Removal and expiry never give a
+  slot back.
 - **Audit**: one `audit_log` row with action `listing_withdrawn` and `details`
   `{ listingType: 'event', title, slotRestored }`, where `slotRestored` is true
   only when a slot was released.
@@ -397,7 +400,8 @@ false and `canWithdraw` can still be true.
   `PublishEventInput` minus `requestKey`, plus `listingId`.
 - `withdrawListing(input: WithdrawListingInput): Promise<PublishResult>`.
   Calls `withdraw_organizer_listing` with `{ p_input: input }`. Withdrawing
-  twice is fine; a same-week listing gives its slot back.
+  twice is fine; a listing published this week that has not yet started gives
+  its slot back.
 - `listMyListings(organizerId: string): Promise<OrganizerListing[]>`. Calls
   `list_my_organizer_listings` with `{ p_organizer_id: organizerId }`.
   A database error throws `ListingQueryError` with the message
@@ -446,7 +450,7 @@ failure is `unknown`, and `ok: false` results keep their `code`, `message` and
 - A cap of 0 pauses posting. The app shows "Posting is paused for your
   organization."
 - Editing uses no slot. Withdrawing gives a slot back only for a listing
-  published this week (see Withdraw a listing).
+  published this week that has not yet started (see Withdraw a listing).
 
 ## Seeded demo organizer
 
