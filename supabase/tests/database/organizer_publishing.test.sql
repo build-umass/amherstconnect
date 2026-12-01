@@ -85,6 +85,15 @@ create function pg_temp.event_of(p_key text) returns uuid language sql security 
   select event_id from public.organizer_publications where request_key = p_key::uuid;
 $$;
 
+-- Leftovers from earlier local runs (the integration suites commit listings
+-- for Sample Bookshop) would skew the counts below. This file runs in a
+-- rolled-back transaction, so clear that organizer's ledger rows and published
+-- events here, before any assertion. Deleting an event cascades to its
+-- occurrences, categories and bookmarks; the ledger keeps no FK cascade.
+delete from organizer_publications where organizer_id = 'b0000000-0000-4000-8000-000000000099';
+delete from events
+where organizer_id = 'b0000000-0000-4000-8000-000000000099' and source_type = 'amherst_connect';
+
 select is((select count(*) from events where organizer_id = 'b0000000-0000-4000-8000-000000000099'), 0::bigint,
   'the seed publishes no events for the demo organizer');
 select is((select weekly_cap from organizer_publishing_settings where organizer_id = 'b0000000-0000-4000-8000-000000000099'),
@@ -372,6 +381,21 @@ select is(pg_temp.field_error(pg_temp.input('{"title":"","listingUrl":"HTTPS://E
   null, 'a valid https link with a port, path and query is accepted');
 select is(pg_temp.field_error(pg_temp.input('{"title":"","listingUrl":"   "}'), 'listingUrl'),
   null, 'a blank link means no link');
+
+select is(pg_temp.field_error(pg_temp.input('{"listingUrl":"https://exa<mple.com/"}'), 'listingUrl'),
+  'Use a full link that starts with https://', 'a host with < is rejected');
+select is(pg_temp.field_error(pg_temp.input('{"listingUrl":"https://a^b|c.com/"}'), 'listingUrl'),
+  'Use a full link that starts with https://', 'a host with ^ and | is rejected');
+select is(pg_temp.field_error(pg_temp.input('{"listingUrl":"https://evil.com\"x.com/"}'), 'listingUrl'),
+  'Use a full link that starts with https://', 'a host with a quote is rejected');
+select is(pg_temp.field_error(pg_temp.input('{"listingUrl":"https://exa%2Ecom/"}'), 'listingUrl'),
+  'Use a full link that starts with https://', 'a host with a percent escape is rejected');
+select is(pg_temp.field_error(pg_temp.input('{"title":"","listingUrl":"https://sub-domain.my_site.example.co.uk:8080/a"}'), 'listingUrl'),
+  null, 'a normal host with hyphen, underscore and subdomains is accepted');
+select is(pg_temp.field_error(pg_temp.input('{"title":"","listingUrl":"https://münchen.example.de/"}'), 'listingUrl'),
+  null, 'an internationalized host is accepted');
+select is(pg_temp.field_error(pg_temp.input('{"title":"","listingUrl":"https://例え.jp/"}'), 'listingUrl'),
+  null, 'a non-Latin internationalized host is accepted');
 
 select is(pg_temp.field_error(pg_temp.input() - 'location', 'location'), 'Add a venue or address.',
   'a missing location is rejected');
