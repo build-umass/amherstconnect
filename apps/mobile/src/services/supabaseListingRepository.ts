@@ -16,6 +16,7 @@ import type {
   PublishEventInput,
   PublishResult,
   PublishingContext,
+  UpdateDealInput,
   UpdateEventInput,
   VenueOption,
   WithdrawListingInput,
@@ -200,7 +201,7 @@ export function toPublishResult(
 }
 
 export function createSupabaseListingRepository(rpc: RpcCaller): ListingRepository {
-  async function publish(fn: string, input: PublishEventInput | PublishDealInput | UpdateEventInput | WithdrawListingInput): Promise<PublishResult> {
+  async function publish(fn: string, input: PublishEventInput | PublishDealInput | UpdateEventInput | UpdateDealInput | WithdrawListingInput): Promise<PublishResult> {
     try {
       const response = await rpc(fn, { p_input: input });
       const status = (response as { status?: unknown }).status;
@@ -244,6 +245,7 @@ export function createSupabaseListingRepository(rpc: RpcCaller): ListingReposito
     publishEvent: (input) => publish('publish_organizer_event', input),
     publishDeal: (input) => publish('publish_organizer_deal', input),
     updateEvent: (input) => publish('update_organizer_event', input),
+    updateDeal: (input) => publish('update_organizer_deal', input),
     withdrawListing: (input) => publish('withdraw_organizer_listing', input),
 
     async listMyListings(organizerId) {

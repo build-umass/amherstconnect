@@ -305,9 +305,10 @@ export function prepareListing(
   ids: { organizerId: string; requestKey: string },
   now: Date,
   /**
-   * Editing only: the stored start (ISO). Sending it back unchanged is always
-   * allowed, and once it has passed the event is running, so the start can't
-   * change and an end must still be in the future (as listing_validate_event).
+   * Editing only: the stored start (ISO): startsAt for an event, validFrom for
+   * a deal. Sending it back unchanged is always allowed, and once it has
+   * passed the listing is running, so the start can't change and an event's end
+   * must still be in the future (as listing_validate_event / _deal).
    */
   options: { currentStartsAt?: string } = {},
 ): PreparedListing {
@@ -394,14 +395,22 @@ export function prepareListing(
   }
 
   // Deal
+  // Editing: `currentStartsAt` is the stored validFrom. Sending it back
+  // unchanged is always fine (even for a deal that is already running); once
+  // the deal has started the start can't change; otherwise the normal rule.
   let validFrom: Date | null = null;
   if (!draft.validFromDate) {
     errors.validFrom = 'Choose a start date.';
-  } else if (draft.validFromDate < todayIn(zone, now)) {
-    errors.validFrom = "The deal can't start before today.";
   } else {
     validFrom = zonedToUtc(draft.validFromDate, draft.validFromTime ?? DEFAULT_DEAL_START_TIME, zone);
     if (!validFrom) errors.validFrom = SKIPPED_TIME;
+    else if (current !== null && validFrom.getTime() === current) {
+      // Unchanged: accepted.
+    } else if (started) {
+      errors.validFrom = "This deal has started, so its start date can't change.";
+    } else if (draft.validFromDate < todayIn(zone, now)) {
+      errors.validFrom = "The deal can't start before today.";
+    }
   }
 
   let validUntil: Date | null = null;

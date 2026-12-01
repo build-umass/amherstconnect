@@ -11,6 +11,7 @@ import type {
   PublishEventInput,
   PublishResult,
   PublishingContext,
+  UpdateDealInput,
   UpdateEventInput,
   VenueOption,
   WithdrawListingInput,
@@ -23,6 +24,7 @@ export interface ListingRepository {
   publishEvent(input: PublishEventInput): Promise<PublishResult>;
   publishDeal(input: PublishDealInput): Promise<PublishResult>;
   updateEvent(input: UpdateEventInput): Promise<PublishResult>;
+  updateDeal(input: UpdateDealInput): Promise<PublishResult>;
   /** Withdrawing twice is fine. A same-week listing gives its slot back. */
   withdrawListing(input: WithdrawListingInput): Promise<PublishResult>;
   listMyListings(organizerId: string): Promise<OrganizerListing[]>;
@@ -128,6 +130,20 @@ export function createFixtureListingRepository(options: FixtureOptions = {}): Fi
     return index < 0 ? FIXTURE_ERRORS.not_found : index;
   }
 
+  /** Replaces a live listing of `type`; keeps its request key and its slot. */
+  async function update(type: 'event' | 'deal', input: UpdateEventInput | UpdateDealInput): Promise<PublishResult> {
+    await wait();
+    const index = findOwn(input.organizerId, input.listingId);
+    if (typeof index !== 'number') return index;
+    const entry = published[index];
+    if (entry.type !== type) return FIXTURE_ERRORS.not_found;
+    if (withdrawn.has(entry.listingId)) return FIXTURE_ERRORS.not_editable;
+    const { listingId, ...fields } = input;
+    published[index] = { ...entry, input: { ...fields, requestKey: entry.input.requestKey } as typeof entry.input };
+    times.get(listingId)!.updatedAt = new Date().toISOString();
+    return { ok: true, listingId, remainingThisWeek: remaining };
+  }
+
   function toListing(entry: (typeof published)[number]): OrganizerListing {
     const { input } = entry;
     const deal = entry.type === 'deal' ? (input as PublishDealInput) : null;
@@ -191,18 +207,8 @@ export function createFixtureListingRepository(options: FixtureOptions = {}): Fi
     },
     publishEvent: (input) => publish('event', input),
     publishDeal: (input) => publish('deal', input),
-    async updateEvent(input) {
-      await wait();
-      const index = findOwn(input.organizerId, input.listingId);
-      if (typeof index !== 'number') return index;
-      const entry = published[index];
-      if (entry.type !== 'event') return FIXTURE_ERRORS.not_found;
-      if (withdrawn.has(entry.listingId)) return FIXTURE_ERRORS.not_editable;
-      const { listingId, ...fields } = input;
-      published[index] = { ...entry, input: { ...fields, requestKey: entry.input.requestKey } };
-      times.get(listingId)!.updatedAt = new Date().toISOString();
-      return { ok: true, listingId, remainingThisWeek: remaining };
-    },
+    updateEvent: (input) => update('event', input),
+    updateDeal: (input) => update('deal', input),
     async withdrawListing(input) {
       await wait();
       const index = findOwn(input.organizerId, input.listingId);

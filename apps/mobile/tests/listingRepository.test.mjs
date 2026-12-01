@@ -174,6 +174,59 @@ test('updateEvent refuses other organizers, unknown ids, deals and withdrawn lis
   assert.equal((await repo.updateEvent(edit(posted.listingId))).code, 'not_editable');
 });
 
+const dealFields = {
+  organizerId: FIXTURE_ORGANIZER_ID,
+  title: '10% off',
+  description: 'Students save.',
+  listingUrl: null,
+  location: { venueId: FIXTURE_VENUES[5].id, streetAddress: null },
+  categoryId: FIXTURE_CATEGORIES[4].id,
+  validFrom: '2026-12-01T05:00:00.000Z',
+  validUntil: '2026-12-31T05:00:00.000Z',
+  terms: 'Show a student ID.',
+  eligibilityNote: null,
+};
+const dealEdit = (listingId, overrides = {}) => ({ ...dealFields, listingId, ...overrides });
+
+test('updateDeal replaces the stored deal and keeps its request key and slot', async () => {
+  const repo = createFixtureListingRepository({ delayMs: 0 });
+  const posted = await repo.publishDeal({ ...dealFields, requestKey: 'd1' });
+  const result = await repo.updateDeal(dealEdit(posted.listingId, { title: 'New title', terms: 'New terms', eligibilityNote: 'Seniors' }));
+  assert.deepEqual(result, { ok: true, listingId: posted.listingId, remainingThisWeek: 1 });
+  assert.equal(repo.published.length, 1);
+  assert.equal(repo.published[0].type, 'deal');
+  assert.equal(repo.published[0].input.title, 'New title');
+  assert.equal(repo.published[0].input.requestKey, 'd1');
+  assert.deepEqual(await repo.publishDeal({ ...dealFields, requestKey: 'd1' }), posted);
+  const [listing] = await repo.listMyListings(FIXTURE_ORGANIZER_ID);
+  assert.equal(listing.title, 'New title');
+  assert.equal(listing.terms, 'New terms');
+  assert.equal(listing.eligibilityNote, 'Seniors');
+  assert.equal(listing.startsAt, listing.validFrom);
+  assert.deepEqual(listing.categoryIds, [listing.categoryId]);
+});
+
+test('updateDeal refuses other organizers, unknown ids, events and withdrawn deals', async () => {
+  const repo = createFixtureListingRepository({ delayMs: 0, remainingThisWeek: 3 });
+  const deal = await repo.publishDeal({ ...dealFields, requestKey: 'd1' });
+  const posted = await repo.publishEvent(event('k1'));
+  assert.equal((await repo.updateDeal(dealEdit(deal.listingId, { organizerId: 'someone-else' }))).code, 'not_member');
+  assert.equal((await repo.updateDeal(dealEdit('f1000000-0000-4000-8000-0000000000ff'))).code, 'not_found');
+  assert.equal((await repo.updateDeal(dealEdit(posted.listingId))).code, 'not_found');
+  await repo.withdrawListing(withdrawal(deal.listingId, { listingType: 'deal' }));
+  assert.equal((await repo.updateDeal(dealEdit(deal.listingId))).code, 'not_editable');
+});
+
+test('a simulated error fails updateDeal without changing anything', async () => {
+  const repo = createFixtureListingRepository({ delayMs: 0 });
+  const deal = await repo.publishDeal({ ...dealFields, requestKey: 'd1' });
+  for (const code of ['organizer_content_disabled', 'posting_revoked', 'validation', 'network']) {
+    repo.simulateError(code);
+    assert.equal((await repo.updateDeal(dealEdit(deal.listingId, { title: 'X' }))).code, code);
+  }
+  assert.equal(repo.published[0].input.title, '10% off');
+});
+
 test('withdrawListing gives the slot back once and is safe to repeat', async () => {
   const repo = createFixtureListingRepository({ delayMs: 0 });
   const posted = await repo.publishEvent(event('k1'));
