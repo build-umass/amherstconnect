@@ -748,6 +748,51 @@ select is((select count(*) from jsonb_array_elements((select list from my_list))
   'the list holds the deals this test created for this organizer');
 reset role;
 
+-- ── Ended listings cannot be edited ──────────────────────────────────────────
+
+-- Written as the superuser and removed again below, so the expiry and
+-- visibility tests that follow never see them.
+reset role;
+create function pg_temp.deal_name(p_id uuid) returns text language sql security definer as $$
+  select title from public.deals where id = p_id;
+$$;
+select pg_temp.fixture_deal('87000000-0000-4000-8000-000000000001', 'b0000000-0000-4000-8000-000000000099', 'Z ended deal', 'published',
+  interval '-3 days', interval '-1 hour');
+select pg_temp.fixture_deal('87000000-0000-4000-8000-000000000002', 'b0000000-0000-4000-8000-000000000099', 'Z running deal', 'published',
+  interval '-3 days', interval '1 hour');
+select pg_temp.fixture_event('87000000-0000-4000-8000-000000000003', 'b0000000-0000-4000-8000-000000000099', 'Z ended event', 'published',
+  'amherst_connect', interval '-3 hours', interval '-1 hour');
+select pg_temp.fixture_event('87000000-0000-4000-8000-000000000004', 'b0000000-0000-4000-8000-000000000099', 'Z running event', 'published',
+  'amherst_connect', interval '-3 hours', interval '1 hour');
+set local role authenticated;
+select pg_temp.as_user('a0000000-0000-4000-8000-000000000007');
+select is(pg_temp.dupd('87000000-0000-4000-8000-000000000001', jsonb_build_object('title', 'Too late')),
+  jsonb_build_object('ok', false, 'code', 'not_editable', 'message', 'This listing has ended, so it can''t be edited.'),
+  'a deal whose end has passed is not editable, even before the expiry job runs');
+select is(pg_temp.deal_name('87000000-0000-4000-8000-000000000001'), 'Z ended deal', 'the ended deal was left alone');
+select is(pg_temp.dupd('87000000-0000-4000-8000-000000000002', jsonb_build_object('title', 'Z running deal',
+    'validFrom', (select to_char(valid_from at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') from deals where id = '87000000-0000-4000-8000-000000000002'),
+    'validUntil', pg_temp.iso(interval '2 days'))) ->> 'ok',
+  'true', 'a running deal can still be edited');
+create temporary table ended_list as
+  select public.list_my_organizer_listings('b0000000-0000-4000-8000-000000000099') as list;
+grant select on ended_list to authenticated;
+select is(pg_temp.item((select list from ended_list), '87000000-0000-4000-8000-000000000001') ->> 'canEdit', 'false',
+  'the list says an ended deal cannot be edited');
+select is(pg_temp.item((select list from ended_list), '87000000-0000-4000-8000-000000000001') ->> 'canWithdraw', 'true',
+  'an ended deal can still be withdrawn until the job expires it');
+select is(pg_temp.item((select list from ended_list), '87000000-0000-4000-8000-000000000002') ->> 'canEdit', 'true',
+  'the list says a running deal can be edited');
+select is(pg_temp.item((select list from ended_list), '87000000-0000-4000-8000-000000000003') ->> 'canEdit', 'false',
+  'the list says an ended event cannot be edited');
+select is(pg_temp.item((select list from ended_list), '87000000-0000-4000-8000-000000000004') ->> 'canEdit', 'true',
+  'the list says a running event can be edited');
+select is(public.update_organizer_event((pg_temp.einput() - 'requestKey') || jsonb_build_object('listingId', '87000000-0000-4000-8000-000000000003')) ->> 'code',
+  'not_editable', 'an ended event is not editable');
+reset role;
+delete from deals where id in ('87000000-0000-4000-8000-000000000001', '87000000-0000-4000-8000-000000000002');
+delete from events where id in ('87000000-0000-4000-8000-000000000003', '87000000-0000-4000-8000-000000000004');
+
 -- ── Student visibility ───────────────────────────────────────────────────────
 
 -- Live deals: Zebra Deal (active, venue), Zebra Soon (active, address, sooner end),

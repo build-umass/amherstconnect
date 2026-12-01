@@ -841,7 +841,8 @@ $$;
 -- (requestKey is ignored if present). Mirrors update_organizer_event: only a
 -- live deal can be edited, editing uses no slot, and once the deal has started
 -- (valid_from in the past) validFrom cannot change and validUntil must still be
--- in the future.
+-- in the future. A deal that has ended (valid_until at or before now) cannot be
+-- edited at all (not_editable).
 create function public.update_organizer_deal(p_input jsonb)
 returns jsonb
 language plpgsql
@@ -894,9 +895,14 @@ begin
   perform pg_advisory_xact_lock(hashtextextended('organizer_publications:' || v_organizer_id::text, 0));
 
   -- Locking the row keeps a concurrent reviewer removal from slipping between
-  -- the status check and the write.
-  select * into v_deal from public.deals d where d.id = v_deal_id for no key update;
-  if not found or v_deal.organizer_id is distinct from v_organizer_id then
+  -- the status check and the write. The ownership test is in the SELECT so
+  -- another organizer's deal is never locked.
+  select * into v_deal
+  from public.deals d
+  where d.id = v_deal_id
+    and d.organizer_id = v_organizer_id
+  for no key update;
+  if not found then
     return jsonb_build_object('ok', false, 'code', 'not_found',
       'message', 'We couldn''t find that listing.');
   end if;
@@ -905,6 +911,13 @@ begin
       'message', 'This listing can''t be edited because it is '
         || case when v_deal.status in ('withdrawn', 'removed', 'expired') then v_deal.status else 'not live' end
         || '.');
+  end if;
+
+  -- Over is over: a deal whose end has passed is history, whether or not the
+  -- expiry job has marked it yet (the same test as expire_organizer_listings).
+  if v_deal.valid_until <= now() then
+    return jsonb_build_object('ok', false, 'code', 'not_editable',
+      'message', 'This listing has ended, so it can''t be edited.');
   end if;
 
   v_check := public.listing_validate_deal(
@@ -1032,17 +1045,27 @@ begin
   perform pg_advisory_xact_lock(hashtextextended('organizer_publications:' || v_organizer_id::text, 0));
 
   if v_type = 'event' then
-    select * into v_event from public.events e where e.id = v_listing_id for no key update;
-    if not found or v_event.organizer_id is distinct from v_organizer_id
-       or v_event.source_type <> 'amherst_connect' then
+    -- Only the organizer's own listing is locked; the ownership test is part
+    -- of the SELECT so another organizer's or a Localist row is never locked.
+    select * into v_event
+    from public.events e
+    where e.id = v_listing_id
+      and e.organizer_id = v_organizer_id
+      and e.source_type = 'amherst_connect'
+    for no key update;
+    if not found then
       return jsonb_build_object('ok', false, 'code', 'not_found',
         'message', 'We couldn''t find that listing.');
     end if;
     v_status := v_event.status;
     v_title := v_event.title;
   else
-    select * into v_deal from public.deals d where d.id = v_listing_id for no key update;
-    if not found or v_deal.organizer_id is distinct from v_organizer_id then
+    select * into v_deal
+    from public.deals d
+    where d.id = v_listing_id
+      and d.organizer_id = v_organizer_id
+    for no key update;
+    if not found then
       return jsonb_build_object('ok', false, 'code', 'not_found',
         'message', 'We couldn''t find that listing.');
     end if;
@@ -1124,6 +1147,9 @@ $$;
 -- the event item's keys with startsAt = validFrom, endsAt = validUntil and
 -- categoryIds = [categoryId], plus categoryId, validFrom, validUntil, terms and
 -- eligibilityNote. Live first, then newest start first; up to 200 in all.
+-- canEdit is false for a listing that has ended (an event's latest
+-- coalesce(ends_at, starts_at), a deal's valid_until, at or before now), as
+-- update_organizer_event and update_organizer_deal refuse it.
 create or replace function public.list_my_organizer_listings(p_organizer_id uuid)
 returns jsonb
 language plpgsql
@@ -1178,7 +1204,12 @@ begin
           'updatedAt', e.updated_at,
           'statusChangedAt', e.status_changed_at,
           'removalReason', case when e.status = 'removed' then e.status_reason end,
-          'canEdit', e.status = 'published' and v_can_edit,
+          'canEdit', e.status = 'published' and v_can_edit
+            and not coalesce((
+              select max(coalesce(oc.ends_at, oc.starts_at)) <= now()
+              from public.event_occurrences oc
+              where oc.event_id = e.id
+            ), false),
           'canWithdraw', e.status = 'published' and v_can_withdraw,
           'saveCount', (select count(*) from public.bookmarks b where b.event_id = e.id)
         ) as item
@@ -1230,7 +1261,7 @@ begin
           'updatedAt', d.updated_at,
           'statusChangedAt', d.status_changed_at,
           'removalReason', case when d.status = 'removed' then d.status_reason end,
-          'canEdit', d.status = 'published' and v_can_edit,
+          'canEdit', d.status = 'published' and v_can_edit and d.valid_until > now(),
           'canWithdraw', d.status = 'published' and v_can_withdraw,
           -- Deals cannot be saved yet.
           'saveCount', 0

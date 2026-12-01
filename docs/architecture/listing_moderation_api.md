@@ -377,8 +377,11 @@ only `published` listings; Localist events are left alone; no slot comes back.
 The job works one organizer at a time and takes that organizer's publishing lock
 (the one publish, edit, withdraw and removal take) only if it is free. An
 organizer who is mid-edit, mid-publish or being removed is skipped, and the next
-run (5 minutes later) picks them up, so a late edit that moves an end time later
-is never overwritten. It requires `READ COMMITTED` (the default). A manual run
+run (5 minutes later) picks them up, so an edit that moves an end time later
+is never overwritten. Once a listing has ended it can no longer be edited
+(`update_organizer_event` and `update_organizer_deal` return `not_editable`, and
+`list_my_organizer_listings` reports `canEdit` false), even in the minutes before
+the job marks it expired; an organizer can still withdraw it. It requires `READ COMMITTED` (the default). A manual run
 may therefore return a smaller count than the number of ended listings if
 someone is busy at that moment; run it again.
 

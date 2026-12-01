@@ -478,3 +478,20 @@ test('an ended event cannot be edited and is listed with canEdit false', async (
   clock = new Date('2026-12-02T17:00:00.000Z'); // an end equal to now has ended
   assert.equal((await repo.updateEvent(edit(withEnd.listingId))).code, 'not_editable');
 });
+
+test('an ended deal cannot be edited and is listed with canEdit false', async () => {
+  let clock = new Date('2026-12-01T15:00:00.000Z');
+  const repo = createFixtureListingRepository({ delayMs: 0, now: () => clock });
+  const live = { validFrom: '2026-12-01T05:00:00.000Z', validUntil: '2026-12-03T05:00:00.000Z' };
+  const deal = await repo.publishDeal({ ...dealFields, requestKey: 'd1', ...live });
+  assert.equal((await repo.listMyListings(FIXTURE_ORGANIZER_ID))[0].canEdit, true);
+  assert.equal((await repo.updateDeal(dealEdit(deal.listingId, live))).ok, true);
+
+  clock = new Date('2026-12-03T05:00:00.000Z'); // validUntil has been reached
+  const result = await repo.updateDeal(dealEdit(deal.listingId, live));
+  assert.equal(result.code, 'not_editable');
+  assert.equal(result.message, "This listing has ended, so it can't be edited.");
+  const [listed] = await repo.listMyListings(FIXTURE_ORGANIZER_ID);
+  assert.equal(listed.canEdit, false);
+  assert.equal(listed.canWithdraw, true);
+});
