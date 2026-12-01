@@ -65,11 +65,9 @@ export function createLiveManagement({ element, button, repository, isActive }) 
     const current = ++detailRevision;
     selected = row; detail = null; detailError = ''; detailLoading = true; safeRender();
     try {
-      const [contact, events, activity] = await Promise.all([
-        repository.contact(row.id), repository.events(), repository.audit(row.id),
-      ]);
+      const { contact, events, activity } = await repository.organizerDetails(row.id);
       if (!valid() || current !== detailRevision) return;
-      detail = { contact, events: events.filter(event => event.organizer_id === row.id), activity,
+      detail = { contact, events, activity,
         eventLimitReached: events.length === 500 };
     } catch (failure) {
       if (!valid() || current !== detailRevision) return;

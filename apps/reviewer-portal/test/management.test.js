@@ -4,17 +4,28 @@ import { Window } from 'happy-dom';
 import { createManagementRepository } from '../src/managementRepository.js';
 import { createLiveManagement } from '../src/liveManagement.js';
 const settle = () => new Promise(resolve => setImmediate(resolve));
-function queryClient(allowed = true) {
+function queryClient(allowed = true, { rows = {}, onRead = async () => {}, readError = null } = {}) {
   const calls = [];
   const client = {
     rpc: async (name, args) => { calls.push([name, args]); return { data: name === 'is_content_reviewer' ? allowed : null }; },
     from(table) {
       calls.push(['from', table]);
       const query = {};
+      const filters = [];
+      let limit = Infinity;
       for (const method of ['select', 'not', 'eq', 'order', 'limit', 'maybeSingle']) {
-        query[method] = (...args) => { calls.push([method, ...args]); return query; };
+        query[method] = (...args) => {
+          calls.push([method, ...args]);
+          if (method === 'eq') filters.push(args);
+          if (method === 'limit') limit = args[0];
+          return query;
+        };
       }
-      query.then = (resolve, reject) => Promise.resolve({ data: [] }).then(resolve, reject);
+      query.then = (resolve, reject) => (async () => {
+        await onRead(table);
+        const data = (rows[table] ?? []).filter(row => filters.every(([key, value]) => row[key] === value)).slice(0, limit);
+        return { data, error: readError };
+      })().then(resolve, reject);
       return query;
     },
   };
@@ -24,7 +35,7 @@ test('management calls deny nonreviewers before any data reads or writes', async
   const { client, calls } = queryClient(false);
   const repo = createManagementRepository(client);
   for (const fn of [() => repo.organizers(), () => repo.events(), () => repo.audit(),
-    () => repo.contact('org'), () => repo.removeEvent('event')]) await assert.rejects(fn, /Reviewer access required/);
+    () => repo.contact('org'), () => repo.eventsFor('org'), () => repo.organizerDetails('org'), () => repo.removeEvent('event')]) await assert.rejects(fn, /Reviewer access required/);
   assert.ok(calls.every(([name]) => name === 'is_content_reviewer'));
 });
 test('repository reads only merged tables and restricts removal to the existing event RPC', async () => {
@@ -64,6 +75,7 @@ function setup(t, overrides = {}) {
   let count = 0, active = true;
   const repo = {
     organizers: async () => organizers, events: async () => events,
+    organizerDetails: async () => ({ contact: { contact_email: 'fixture@example.test' }, events, activity }),
     contact: async () => ({ contact_email: 'fixture@example.test' }), audit: async () => activity,
     removeEvent: async () => { count++; events.splice(0); activity.unshift({ ...activity[0], id: 'removal', action: 'event_update' }); },
     ...overrides,
@@ -132,4 +144,82 @@ test('listing search uses organizer names and event details preserve the split l
   v.click('Community event');
   assert.ok(v.document.querySelector('.split aside[aria-label="Event details"]'));
   assert.ok(v.document.querySelector('.cell-label'));
+});
+
+
+test('eventsFor filters by organizer before the limit while Listings keeps its general query', async () => {
+  const target = { id: 'target', organizer_id: 'org', source_type: 'amherst_connect', status: 'published' };
+  const { client, calls } = queryClient(true, { rows: { events: [
+    ...Array.from({ length: 500 }, (_, i) => ({ ...target, id: String(i), organizer_id: 'other' })), target,
+  ] } });
+  const repo = createManagementRepository(client);
+  assert.deepEqual(await repo.eventsFor('org'), [target]);
+  const filterIndex = calls.findIndex(c => c[0] === 'eq' && c[1] === 'organizer_id' && c[2] === 'org');
+  assert.ok(filterIndex >= 0 && filterIndex < calls.findIndex(c => c[0] === 'limit'));
+  calls.length = 0;
+  assert.equal((await repo.events()).length, 500);
+  assert.ok(!calls.some(c => c[0] === 'eq' && c[1] === 'organizer_id'));
+});
+
+test('each organizer detail load shares one fresh reviewer check across its three scoped reads', async () => {
+  const { client, calls } = queryClient();
+  const repo = createManagementRepository(client, { getSessionUserId: () => 'reviewer' });
+  assert.deepEqual(await repo.organizerDetails('org'), { contact: [], events: [], activity: [] });
+  assert.equal(calls.filter(c => c[0] === 'is_content_reviewer').length, 1);
+  assert.deepEqual(calls.filter(c => c[0] === 'from').map(c => c[1]), ['organization_contacts', 'events', 'audit_log']);
+  assert.equal(calls.filter(c => c[0] === 'eq' && c[1] === 'organizer_id' && c[2] === 'org').length, 3);
+  await repo.organizerDetails('org');
+  assert.equal(calls.filter(c => c[0] === 'is_content_reviewer').length, 2);
+});
+
+test('a database permission denial still fails a detail load after a successful reviewer check', async () => {
+  const { client } = queryClient(true, { readError: { code: '42501' } });
+  await assert.rejects(createManagementRepository(client).organizerDetails('org'), /not allowed/);
+});
+
+test('switching accounts during the shared reviewer check prevents all detail reads', async () => {
+  let actor = 'reviewer';
+  const { client, calls } = queryClient();
+  client.rpc = async () => { actor = 'other'; return { data: true }; };
+  const repo = createManagementRepository(client, { getSessionUserId: () => actor });
+  await assert.rejects(repo.organizerDetails('org'), /session changed/);
+  assert.deepEqual(calls, []);
+});
+
+test('an old account detail response is discarded and a new account is checked independently', async () => {
+  let actor = 'reviewer';
+  let finish;
+  const pending = new Promise(resolve => { finish = resolve; });
+  const { client, calls } = queryClient(true, { onRead: () => pending });
+  const repo = createManagementRepository(client, { getSessionUserId: () => actor });
+  const oldLoad = repo.organizerDetails('org');
+  const rejected = assert.rejects(oldLoad, /session changed/);
+  await settle();
+  assert.equal(calls.filter(c => c[0] === 'from').length, 3);
+  actor = 'nonreviewer';
+  client.rpc = async name => { calls.push([name]); return { data: false }; };
+  await assert.rejects(repo.organizerDetails('org'), /Reviewer access required/);
+  assert.equal(calls.filter(c => c[0] === 'is_content_reviewer').length, 2);
+  assert.equal(calls.filter(c => c[0] === 'from').length, 3);
+  finish();
+  await rejected;
+});
+
+test('organizer UI uses the scoped detail operation and retains the general Listings query', async t => {
+  const ids = [];
+  let generalReads = 0;
+  const v = setup(t, {
+    organizerDetails: async id => {
+      ids.push(id);
+      return { contact: null, events: [{ id: 'scoped', title: 'Scoped event', organizer_id: id, status: 'published' }], activity: [] };
+    },
+    events: async () => { generalReads++; return []; },
+  });
+  v.open('Organizers'); await settle();
+  v.click('Approved organizer'); await settle();
+  assert.deepEqual(ids, ['org']);
+  assert.equal(generalReads, 0);
+  assert.match(v.document.body.textContent, /Scoped event/);
+  v.open('Listings'); await settle();
+  assert.equal(generalReads, 1);
 });
