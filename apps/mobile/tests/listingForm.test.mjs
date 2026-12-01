@@ -7,6 +7,7 @@ import {
   formatLocalDate,
   formatLocalTime,
   isHttpsUrl,
+  normalizeHttpsUrl,
   isRetryable,
   parseLocalDate,
   parseLocalTime,
@@ -96,7 +97,7 @@ test('a valid event becomes a publishEvent input', () => {
       requestKey: 'key-1',
       title: 'Author reading and book signing',
       description: 'Meet a local author and get your copy signed.',
-      listingUrl: 'https://example.com',
+      listingUrl: 'https://example.com/',
       location: { venueId: null, streetAddress: '1 Main St, Amherst' },
       categoryIds: [TALKS, ARTS],
       startsAt: '2026-12-05T23:00:00.000Z',
@@ -393,6 +394,27 @@ test('links are case-insensitive and capped at 2,048 characters', () => {
   assert.equal(isHttpsUrl(`https://example.com/${'a'.repeat(2028)}`), true);
   assert.equal(isHttpsUrl(`https://example.com/${'a'.repeat(2029)}`), false);
   assert.equal(isHttpsUrl('https://user@example.com'), false);
+});
+
+test('links are normalized with the URL parser before they are sent', () => {
+  const sent = (listingUrl) => prepareListing(eventDraft({ categoryIds: [TALKS], listingUrl }), ids, now).submission?.input.listingUrl;
+  // International domains become punycode, which is all the server accepts.
+  assert.equal(sent('https://例え.jp'), 'https://xn--r8jz45g.jp/');
+  assert.equal(sent('https://münchen.example.de/a'), 'https://xn--mnchen-3ya.example.de/a');
+  assert.equal(sent('https://Example.com/path?q=1'), 'https://example.com/path?q=1');
+  assert.equal(sent('  HTTPS://Example.COM:8443/x#top '), 'https://example.com:8443/x#top');
+  assert.equal(sent(''), null);
+  assert.equal(normalizeHttpsUrl('http://example.com'), null);
+  // The normalized link is held to the same 2,048 limit.
+  const longPath = 'a'.repeat(2048 - 'https://example.com/'.length);
+  assert.equal(normalizeHttpsUrl(`https://example.com/${longPath}`)?.length, 2048);
+  const result = prepareListing(eventDraft({ categoryIds: [TALKS], listingUrl: `https://example.com/${longPath}a` }), ids, now);
+  assert.equal(result.ok, false);
+  assert.ok(result.errors.listingUrl);
+  // The limit applies to the punycode form, which is longer than what was typed.
+  const idnPath = 'a'.repeat(2048 - 'https://xn--r8jz45g.jp/'.length);
+  assert.equal(sent(`https://例え.jp/${idnPath}`), `https://xn--r8jz45g.jp/${idnPath}`);
+  assert.ok(prepareListing(eventDraft({ categoryIds: [TALKS], listingUrl: `https://例え.jp/${idnPath}a` }), ids, now).errors.listingUrl);
 });
 
 test('malformed links are rejected by the URL parser', () => {

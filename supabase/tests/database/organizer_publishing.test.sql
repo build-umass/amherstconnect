@@ -398,10 +398,20 @@ select is(pg_temp.field_error(pg_temp.input(jsonb_build_object('listingUrl', 'ht
   'Use a full link that starts with https://', 'a host with a fullwidth less-than (U+FF1C) is rejected');
 select is(pg_temp.field_error(pg_temp.input('{"title":"","listingUrl":"https://sub-domain.my_site.example.co.uk:8080/a"}'), 'listingUrl'),
   null, 'a normal host with hyphen, underscore and subdomains is accepted');
-select is(pg_temp.field_error(pg_temp.input('{"title":"","listingUrl":"https://münchen.example.de/"}'), 'listingUrl'),
-  null, 'an internationalized host is accepted');
-select is(pg_temp.field_error(pg_temp.input('{"title":"","listingUrl":"https://例え.jp/"}'), 'listingUrl'),
-  null, 'a non-Latin internationalized host is accepted');
+select is(pg_temp.field_error(pg_temp.input('{"title":"","listingUrl":"https://xn--mnchen-3ya.example.de/"}'), 'listingUrl'),
+  null, 'a punycode host is accepted');
+select is(pg_temp.field_error(pg_temp.input('{"title":"","listingUrl":"https://xn--r8jz45g.jp/"}'), 'listingUrl'),
+  null, 'a punycode host for a non-Latin domain is accepted');
+select is(pg_temp.field_error(pg_temp.input('{"title":"","listingUrl":"https://sub.example-site.co.uk:8443/a"}'), 'listingUrl'),
+  null, 'a normal ASCII host with a port is accepted');
+select is(pg_temp.field_error(pg_temp.input(jsonb_build_object('listingUrl', 'https://münchen.de/')), 'listingUrl'),
+  'Use a full link that starts with https://', 'a raw internationalized host (münchen.de) is rejected');
+select is(pg_temp.field_error(pg_temp.input(jsonb_build_object('listingUrl', 'https://例え.jp/')), 'listingUrl'),
+  'Use a full link that starts with https://', 'a raw non-Latin host is rejected');
+select is(pg_temp.field_error(pg_temp.input(jsonb_build_object('listingUrl', 'https://google.com' || chr(8260) || 'login.evil.com/')), 'listingUrl'),
+  'Use a full link that starts with https://', 'a host with a fraction slash look-alike (U+2044) is rejected');
+select is(pg_temp.field_error(pg_temp.input(jsonb_build_object('listingUrl', 'https://exam' || chr(173) || 'ple.com/')), 'listingUrl'),
+  'Use a full link that starts with https://', 'a host with a soft hyphen (U+00AD) is rejected');
 
 select is(pg_temp.field_error(pg_temp.input() - 'location', 'location'), 'Add a venue or address.',
   'a missing location is rejected');
