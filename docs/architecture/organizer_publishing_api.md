@@ -203,7 +203,7 @@ withdrawing) come first. The messages are the SQL strings:
 | `code` | When | `message` |
 |---|---|---|
 | `not_found` | No such event, not this organizer's, not organizer-owned (Localist events), no occurrence (edit only), or a deal (withdraw only, until 2.3) | `We couldn't find that listing.` |
-| `not_editable` | Edit: status is not `published`. Withdraw: status is `removed`, `expired` or another non-live status | Edit: `This listing can't be edited because it is withdrawn.` (or `removed`, `expired`), `... because it is not live.` for any other status. Withdraw: `This listing can't be withdrawn because it is removed.` (or `expired`), `... because it is not live.` |
+| `not_editable` | Edit: status is not `published`, or the listing has ended. Withdraw: status is `removed`, `expired` or another non-live status | Edit: `This listing can't be edited because it is withdrawn.` (or `removed`, `expired`), `... because it is not live.` for any other status, or `This listing has ended, so it can't be edited.` Withdraw: `This listing can't be withdrawn because it is removed.` (or `expired`), `... because it is not live.` |
 
 The `TypeScript` `ListingErrorCode` union includes both `not_found` and
 `not_editable`.
@@ -264,14 +264,22 @@ Check order (first failure returned, nothing written):
 | 8 | `not_found` | No such event, not this organizer's, or not organizer-owned | `We couldn't find that listing.` |
 | 9 | `not_editable` | Status is not `published` | See the codes table above |
 | 10 | `not_found` | Event has no occurrence (should not happen) | `We couldn't find that listing.` |
-| 11 | `validation` | `timezone` is not `America/New_York` (no field errors) | `Only America/New_York is supported.` |
-| 12 | `validation` | Any field fails (see edit rules) | `Some fields need changes.` plus `fieldErrors` |
-| 13 | (no-op) | Nothing differs from the stored listing | Success, nothing written |
+| 11 | `not_editable` | The listing has ended: the latest `coalesce(ends_at, starts_at)` over its occurrences is at or before now | `This listing has ended, so it can't be edited.` |
+| 12 | `validation` | `timezone` is not `America/New_York` (no field errors) | `Only America/New_York is supported.` |
+| 13 | `validation` | Any field fails (see edit rules) | `Some fields need changes.` plus `fieldErrors` |
+| 14 | (no-op) | Nothing differs from the stored listing | Success, nothing written |
 
 Edit rules:
 
 - **Live only.** Only status `published` can be edited. Once a listing is
   withdrawn, removed or expired it cannot be edited again.
+- **Ended listings are not editable.** A `published` event whose latest
+  occurrence has ended (`coalesce(ends_at, starts_at) <= now()`, the test the
+  expiry job uses) returns `not_editable` with `This listing has ended, so it
+  can't be edited.` Withdrawing it is still allowed until the job marks it
+  expired. A started event that is still running stays editable under the
+  rules below. Note that dropping the end of a started event leaves it with no
+  end time, so it counts as ended from then on.
 - **Everything is editable while live**: `title`, `description`, `listingUrl`,
   `location`, `categoryIds` and `startsAt` / `endsAt`. Changing only the
   order of `categoryIds` counts as a change, because the first category is the
@@ -287,6 +295,16 @@ Edit rules:
   - `endsAt`, if set, must still be in the future, otherwise field error
     `The end must be in the future.`. The other `endsAt` rules still apply
     (`The end must be after the start.`, `Keep the event to 30 days or fewer.`).
+- **Changing the location clears the pin.** When `location` is in the changed
+  fields, `event_occurrences.coordinates` is set to null so a geocoded old
+  address does not keep its pin (readers use `coalesce(o.coordinates,
+  v.coordinates)`). A chosen venue then shows the venue's point, and a street
+  address stays off the Map until an admin sets coordinates again. An edit
+  that leaves the location alone keeps the coordinates.
+- **Only own rows are locked.** The row lock (`for no key update`) is taken
+  only on an event of this organizer with `source_type = 'amherst_connect'`, so
+  another organizer's or a Localist event is never locked; it returns
+  `not_found`. Withdraw does the same.
 - **No slot is used.** `organizer_publications` is not changed and
   `remainingThisWeek` is the current value.
 - **No-op update writes nothing**: when every field matches the stored
@@ -382,7 +400,7 @@ Item shape (one object per listing):
 | `updatedAt` | timestamptz | `events.updated_at` |
 | `statusChangedAt` | timestamptz or null | `events.status_changed_at`; null until the status changes |
 | `removalReason` | text or null | `events.status_reason`, only when `status` is `removed`; otherwise null |
-| `canEdit` | boolean | Status is `published`, the caller can manage the organizer, and the kill switch is on |
+| `canEdit` | boolean | Status is `published`, the listing has not ended (latest `coalesce(ends_at, starts_at)` is in the future), the caller can manage the organizer, and the kill switch is on |
 | `canWithdraw` | boolean | Status is `published` and the caller can manage the organizer. The kill switch does not matter |
 | `saveCount` | int | Number of `bookmarks` rows for this event |
 

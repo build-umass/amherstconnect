@@ -399,14 +399,20 @@ select is(
   'the end of a started event must be in the future');
 select is(
   pg_temp.upd(pg_temp.event_of('e4000000-0000-4000-8000-000000000002'),
-    jsonb_build_object('title', 'Started Show Live', 'startsAt', pg_temp.stored_start(pg_temp.event_of('e4000000-0000-4000-8000-000000000002')),
-      'endsAt', null)) ->> 'ok',
-  'true', 'a started event can drop its end');
-select is(
-  pg_temp.upd(pg_temp.event_of('e4000000-0000-4000-8000-000000000002'),
     jsonb_build_object('title', 'Started Show Live', 'startsAt', 'not a time')) -> 'fieldErrors',
   jsonb_build_object('startsAt', 'Choose a start date and time.'),
   'an unreadable start on a started event is a normal field error');
+select is(
+  pg_temp.upd(pg_temp.event_of('e4000000-0000-4000-8000-000000000002'),
+    jsonb_build_object('title', 'Started Show Live', 'startsAt', pg_temp.stored_start(pg_temp.event_of('e4000000-0000-4000-8000-000000000002')),
+      'endsAt', null)) ->> 'ok',
+  'true', 'a started event can drop its end');
+-- With no end time the event ended when it started, so it is history now.
+select is(
+  pg_temp.upd(pg_temp.event_of('e4000000-0000-4000-8000-000000000002'),
+    jsonb_build_object('title', 'Started Show Live Again', 'startsAt', pg_temp.stored_start(pg_temp.event_of('e4000000-0000-4000-8000-000000000002')))),
+  jsonb_build_object('ok', false, 'code', 'not_editable', 'message', 'This listing has ended, so it can''t be edited.'),
+  'a started event with no end time has ended and is not editable');
 select is(pg_temp.remaining(), (select remaining from before_edit) - 1,
   'publishing the second listing used one slot and editing none');
 
@@ -494,6 +500,111 @@ select is(pg_temp.upd(pg_temp.event_of('e4000000-0000-4000-8000-000000000001')),
 select is(pg_temp.pub(pg_temp.input()) ->> 'code', 'organizer_content_disabled', 'the kill switch still blocks publishing');
 reset role;
 update app_config set value = 'true' where key = 'organizer_content_enabled';
+
+-- ── Update: ended listings and stale coordinates ─────────────────────────────
+
+reset role;
+select pg_temp.fixture_event('f5000000-0000-4000-8000-000000000030', 'b0000000-0000-4000-8000-000000000099',
+  'Ended event', 'published');
+update event_occurrences set starts_at = now() - interval '3 hours', ends_at = now() - interval '1 hour'
+where event_id = 'f5000000-0000-4000-8000-000000000030';
+select pg_temp.fixture_event('f5000000-0000-4000-8000-000000000031', 'b0000000-0000-4000-8000-000000000099',
+  'Running event', 'published');
+update event_occurrences set starts_at = now() - interval '3 hours', ends_at = now() + interval '1 hour'
+where event_id = 'f5000000-0000-4000-8000-000000000031';
+-- Two occurrences: the listing has ended only when the latest one has.
+select pg_temp.fixture_event('f5000000-0000-4000-8000-000000000032', 'b0000000-0000-4000-8000-000000000099',
+  'Two-occurrence event', 'published');
+update event_occurrences set starts_at = now() - interval '3 days', ends_at = now() - interval '3 days' + interval '1 hour'
+where event_id = 'f5000000-0000-4000-8000-000000000032';
+insert into event_occurrences (event_id, venue_id, starts_at, source_type, external_id)
+values ('f5000000-0000-4000-8000-000000000032', 'c0000000-0000-4000-8000-000000000006', now() + interval '2 days',
+  'amherst_connect', null);
+set local role authenticated;
+select pg_temp.as_user('a0000000-0000-4000-8000-000000000007');
+select is(
+  pg_temp.upd('f5000000-0000-4000-8000-000000000030', jsonb_build_object('title', 'Ended event',
+    'startsAt', pg_temp.stored_start('f5000000-0000-4000-8000-000000000030'))),
+  jsonb_build_object('ok', false, 'code', 'not_editable', 'message', 'This listing has ended, so it can''t be edited.'),
+  'an event whose end has passed is not editable');
+select is((select title from events where id = 'f5000000-0000-4000-8000-000000000030'), 'Ended event',
+  'the ended event was left alone');
+select is(
+  pg_temp.upd('f5000000-0000-4000-8000-000000000031', jsonb_build_object('title', 'Running event renamed',
+    'startsAt', pg_temp.stored_start('f5000000-0000-4000-8000-000000000031'),
+    'endsAt', pg_temp.iso(interval '1 hour'))) ->> 'ok',
+  'true', 'a started event that has not ended is still editable');
+select isnt(
+  pg_temp.upd('f5000000-0000-4000-8000-000000000032') ->> 'code', 'not_editable',
+  'a listing with a later occurrence has not ended');
+
+create temporary table ended_list as select public.list_my_organizer_listings('b0000000-0000-4000-8000-000000000099') as items;
+grant select on ended_list to authenticated;
+select is(pg_temp.item((select items from ended_list), 'f5000000-0000-4000-8000-000000000030') ->> 'canEdit', 'false',
+  'an ended listing cannot be edited');
+select is(pg_temp.item((select items from ended_list), 'f5000000-0000-4000-8000-000000000030') ->> 'canWithdraw', 'true',
+  'an ended listing that has not been expired yet can still be withdrawn');
+select is(pg_temp.item((select items from ended_list), pg_temp.event_of('e4000000-0000-4000-8000-000000000002')) ->> 'canEdit', 'false',
+  'a started event with no end time cannot be edited');
+select is(pg_temp.item((select items from ended_list), 'f5000000-0000-4000-8000-000000000031') ->> 'canEdit', 'true',
+  'a running listing can be edited');
+select is(pg_temp.item((select items from ended_list), 'f5000000-0000-4000-8000-000000000032') ->> 'canEdit', 'true',
+  'a listing with a later occurrence can be edited');
+
+-- A pin set for the old address must not outlive it.
+reset role;
+select pg_temp.fixture_event('f5000000-0000-4000-8000-000000000033', 'b0000000-0000-4000-8000-000000000099',
+  'Pinned event', 'published');
+update event_occurrences
+set venue_id = null, location_name = '10 Old Rd, Amherst',
+    coordinates = extensions.st_point(-72.5, 42.4, 4326)::extensions.geography
+where event_id = 'f5000000-0000-4000-8000-000000000033';
+create temporary table pinned_start as
+  select pg_temp.stored_start('f5000000-0000-4000-8000-000000000033') as starts;
+grant select on pinned_start to authenticated;
+set local role authenticated;
+select pg_temp.as_user('a0000000-0000-4000-8000-000000000007');
+select is((select count(*)::integer from public.map_occurrences_in_bounds(
+    42.3, -72.6, 42.5, -72.4, now(), now() + interval '30 days')
+    where event_id = 'f5000000-0000-4000-8000-000000000033'),
+  1, 'the pinned event shows on the map before the edit');
+select is(
+  pg_temp.upd('f5000000-0000-4000-8000-000000000033', jsonb_build_object('title', 'Pinned event, renamed',
+    'location', jsonb_build_object('venueId', null, 'streetAddress', '10 Old Rd, Amherst'),
+    'startsAt', (select starts from pinned_start))) ->> 'ok',
+  'true', 'an edit that leaves the location alone succeeds');
+select ok((select o.coordinates is not null from event_occurrences o where o.event_id = 'f5000000-0000-4000-8000-000000000033'),
+  'an edit that leaves the location alone keeps the pin');
+select is((select count(*)::integer from public.map_occurrences_in_bounds(
+    42.3, -72.6, 42.5, -72.4, now(), now() + interval '30 days')
+    where event_id = 'f5000000-0000-4000-8000-000000000033'),
+  1, 'the pin still shows on the map after an unrelated edit');
+select is(
+  pg_temp.upd('f5000000-0000-4000-8000-000000000033', jsonb_build_object('title', 'Pinned event, renamed',
+    'location', jsonb_build_object('venueId', null, 'streetAddress', '99 New St, Amherst'),
+    'startsAt', (select starts from pinned_start))) ->> 'ok',
+  'true', 'the organizer moves the event to a new address');
+select ok((select o.coordinates is null from event_occurrences o where o.event_id = 'f5000000-0000-4000-8000-000000000033'),
+  'changing the address clears the old coordinates');
+select is((select count(*)::integer from public.map_occurrences_in_bounds(
+    42.3, -72.6, 42.5, -72.4, now(), now() + interval '30 days')
+    where event_id = 'f5000000-0000-4000-8000-000000000033'),
+  0, 'the map no longer returns the old point');
+reset role;
+update event_occurrences set coordinates = extensions.st_point(-72.5, 42.4, 4326)::extensions.geography
+where event_id = 'f5000000-0000-4000-8000-000000000033';
+set local role authenticated;
+select pg_temp.as_user('a0000000-0000-4000-8000-000000000007');
+select is(
+  pg_temp.upd('f5000000-0000-4000-8000-000000000033', jsonb_build_object('title', 'Pinned event, renamed',
+    'location', jsonb_build_object('venueId', 'c0000000-0000-4000-8000-000000000006', 'streetAddress', null),
+    'startsAt', (select starts from pinned_start))) ->> 'ok',
+  'true', 'the organizer moves the event to a venue');
+select is((select count(*)::integer from public.map_occurrences_in_bounds(
+    42.3, -72.6, 42.5, -72.4, now(), now() + interval '30 days')
+    where event_id = 'f5000000-0000-4000-8000-000000000033'
+      and abs(latitude - 42.4) < 0.000001 and abs(longitude + 72.5) < 0.000001),
+  0, 'moving to a venue also drops the old pin; the venue''s own point is used');
 
 -- ── Withdraw: shape and authorization ────────────────────────────────────────
 
@@ -742,6 +853,13 @@ select is(pg_temp.item((select items from solo_list), pg_temp.event_of('e4000000
   '0'::jsonb, 'a listing nobody saved has no saves');
 
 select pg_temp.as_user('a0000000-0000-4000-8000-000000000007');
+reset role;
+-- Give the ledger a publication time that differs from events.created_at, so
+-- the test can tell which of the two the list reads.
+update organizer_publications set published_at = now() - interval '3 days'
+where event_id = pg_temp.event_of('e4000000-0000-4000-8000-000000000001');
+set local role authenticated;
+select pg_temp.as_user('a0000000-0000-4000-8000-000000000007');
 create temporary table book_list as select public.list_my_organizer_listings('b0000000-0000-4000-8000-000000000099') as items;
 grant select on book_list to authenticated;
 select is((select items -> 0 ->> 'status' from book_list), 'live', 'live listings come first');
@@ -794,7 +912,10 @@ select is(
     'saveCount', 0),
   'a listing item has the documented shape');
 select is((select (pg_temp.item(items, pg_temp.event_of('e4000000-0000-4000-8000-000000000001')) ->> 'publishedAt')::timestamptz
-    from book_list), now(), 'publishedAt comes from the ledger');
+    from book_list), now() - interval '3 days', 'publishedAt comes from the ledger');
+select isnt((select (pg_temp.item(items, pg_temp.event_of('e4000000-0000-4000-8000-000000000001')) ->> 'publishedAt')::timestamptz
+    from book_list), (select created_at from events where id = pg_temp.event_of('e4000000-0000-4000-8000-000000000001')),
+  'publishedAt is not events.created_at');
 select is(pg_temp.item((select items from book_list), 'f5000000-0000-4000-8000-000000000016') ->> 'statusChangedAt' is not null,
   true, 'statusChangedAt is returned');
 select ok((select (i ->> 'startsAt')::timestamptz from jsonb_array_elements((select items from book_list)) i limit 1) is not null,

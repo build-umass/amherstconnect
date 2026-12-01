@@ -450,7 +450,10 @@ $$;
 -- PublishEventInput (title, description, listingUrl, location, categoryIds,
 -- startsAt, endsAt, timezone). requestKey is ignored if present. Editing uses
 -- no slot. Only a live listing (status 'published') can be edited; once the
--- event has started its start time is fixed and an end must still be ahead.
+-- event has started its start time is fixed and an end must still be ahead,
+-- and once it has ended (latest end, or start when there is no end, is in the
+-- past) it can't be edited at all (not_editable). Changing the location clears
+-- the occurrence's own coordinates so an old pin doesn't outlive the address.
 -- Returns {"ok":true,"listingId":uuid,"remainingThisWeek":int} or
 -- {"ok":false,"code":text,"message":text,"fieldErrors":{field:text}}.
 create function public.update_organizer_event(p_input jsonb)
@@ -507,10 +510,15 @@ begin
   perform pg_advisory_xact_lock(hashtextextended('organizer_publications:' || v_organizer_id::text, 0));
 
   -- Locking the row keeps a concurrent reviewer removal from slipping between
-  -- the status check and the writes.
-  select * into v_event from public.events e where e.id = v_event_id for no key update;
-  if not found or v_event.organizer_id is distinct from v_organizer_id
-     or v_event.source_type <> 'amherst_connect' then
+  -- the status check and the writes. The ownership test is in the SELECT so
+  -- that another organizer's or a Localist row is never locked.
+  select * into v_event
+  from public.events e
+  where e.id = v_event_id
+    and e.organizer_id = v_organizer_id
+    and e.source_type = 'amherst_connect'
+  for no key update;
+  if not found then
     return jsonb_build_object('ok', false, 'code', 'not_found',
       'message', 'We couldn''t find that listing.');
   end if;
@@ -530,6 +538,16 @@ begin
   if not found then
     return jsonb_build_object('ok', false, 'code', 'not_found',
       'message', 'We couldn''t find that listing.');
+  end if;
+
+  -- Over is over: once the last occurrence has ended (an event without an end
+  -- time ends when it starts) the listing is history. Same test as
+  -- expire_organizer_listings.
+  if (select max(coalesce(o.ends_at, o.starts_at))
+      from public.event_occurrences o
+      where o.event_id = v_event_id) <= now() then
+    return jsonb_build_object('ok', false, 'code', 'not_editable',
+      'message', 'This listing has ended, so it can''t be edited.');
   end if;
 
   v_check := public.listing_validate_event(
@@ -601,7 +619,10 @@ begin
     set starts_at = v_starts,
         ends_at = v_ends,
         venue_id = v_venue_id,
-        location_name = v_address
+        location_name = v_address,
+        -- A pin set for the old address would otherwise outlive it, because
+        -- readers use coalesce(o.coordinates, v.coordinates).
+        coordinates = case when 'location' = any (v_changed) then null else coordinates end
     where id = v_occurrence.id;
 
     insert into public.audit_log (actor_profile_id, action, organizer_id, event_id, details)
@@ -682,9 +703,15 @@ begin
       'message', 'We couldn''t find that listing.');
   end if;
 
-  select * into v_event from public.events e where e.id = v_event_id for no key update;
-  if not found or v_event.organizer_id is distinct from v_organizer_id
-     or v_event.source_type <> 'amherst_connect' then
+  -- Only the organizer's own listing is locked; the ownership test is part of
+  -- the SELECT so another organizer's or a Localist row is never locked.
+  select * into v_event
+  from public.events e
+  where e.id = v_event_id
+    and e.organizer_id = v_organizer_id
+    and e.source_type = 'amherst_connect'
+  for no key update;
+  if not found then
     return jsonb_build_object('ok', false, 'code', 'not_found',
       'message', 'We couldn''t find that listing.');
   end if;
@@ -798,7 +825,12 @@ begin
         'updatedAt', e.updated_at,
         'statusChangedAt', e.status_changed_at,
         'removalReason', case when e.status = 'removed' then e.status_reason end,
-        'canEdit', e.status = 'published' and v_can_edit,
+        'canEdit', e.status = 'published' and v_can_edit
+          and not coalesce((
+            select max(coalesce(oc.ends_at, oc.starts_at)) <= now()
+            from public.event_occurrences oc
+            where oc.event_id = e.id
+          ), false),
         'canWithdraw', e.status = 'published' and v_can_withdraw,
         'saveCount', (select count(*) from public.bookmarks b where b.event_id = e.id)
       ) as item
