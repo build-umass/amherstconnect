@@ -712,7 +712,9 @@ With `app_config.organizer_content_enabled = false`:
 - **Every organizer event and deal is hidden from students.** A restrictive policy
   on `events` (`events_hide_when_organizer_content_disabled`, organizer events
   only) and one on `deals` (`deals_hide_when_organizer_content_disabled`) apply
-  to every student read. Localist events stay visible. The listings keep their
+  to every student read. Both let reviewers (`is_content_reviewer()`) through,
+  so a reviewer can still read organizer events and deals directly while the
+  switch is off. Localist events stay visible. The listings keep their
   status (`published`), and come back when the switch is turned on.
 - **Withdrawing is still allowed**, so organizers can always take a listing
   down.
@@ -722,9 +724,12 @@ A revoked organizer is read-only: publish, edit and withdraw return
 (`organizer_event_visibility` for events, `deals_hide_revoked_organizers` for
 deals). Saved-event reminders also skip hidden events: an event of a revoked
 organizer, or an organizer event while the switch is off, produces no
-reminder, and a reminder already claimed is no longer sent.
+reminder, is not claimed by `claim_saved_event_deliveries` (so its delivery
+attempts are not used up while it is hidden, and it is sent once the event is
+visible again), and a reminder already claimed is no longer sent.
 
-Reviewers see these listings as `hidden` in `reviewer_list_listings`.
+Reviewers see these listings as `hidden` in `reviewer_list_listings` (or
+`expired`, once their end has passed).
 
 ## Student deal reads (2.3)
 

@@ -231,9 +231,11 @@ Order: `published_at` newest first, then `listing_id`.
 | `hidden` | `published`, but students cannot see it because the organizer's posting is revoked **or** the kill switch (`organizer_content_enabled`) is off. It comes back by itself when the cause is lifted |
 | `withdrawn` | The organizer took it down |
 | `removed` | A reviewer took it down (`status_reason` has the reason) |
-| `expired` | It ended and the expiry job closed it |
+| `expired` | It ended. Either the expiry job closed it, or it is still `published` but its end has already passed, so the job has not run yet (an event: the latest `ends_at`, or `starts_at` where there is none, over its occurrences is at or before now; a deal: `valid_until` is at or before now). This takes precedence over `hidden` |
 
-`hidden` is a view only; no row stores it. A `hidden` listing can still be
+`hidden` is a view only; no row stores it, and neither does the pre-sweep
+`expired`: the row stays `published` until the job runs, and the `status`
+filter (`p_status => 'expired'`) matches both. A `hidden` listing can still be
 removed. To tell why it is hidden, use `organizer_posting_revoked` and
 `reviewer_list_app_config`.
 
@@ -299,7 +301,7 @@ Only these keys can be set:
 
 | `p_key` | `p_value` | Effect |
 |---|---|---|
-| `organizer_content_enabled` | JSON `true` or `false` | The kill switch. `false` blocks publishing and editing and hides every organizer event and deal from students. Withdrawing stays allowed. Localist events are not affected |
+| `organizer_content_enabled` | JSON `true` or `false` | The kill switch. `false` blocks publishing and editing and hides every organizer event and deal from students. **Reviewers still see them**: the policies that hide organizer events and deals (`events_hide_when_organizer_content_disabled`, `deals_hide_when_organizer_content_disabled`) let `is_content_reviewer()` through, so moderation keeps working while the switch is off. Withdrawing stays allowed. Localist events are not affected |
 | `localist_sync_enabled` | JSON `true` or `false` | `false` pauses the UMass (Localist) sync (see below) |
 | `default_weekly_cap` | JSON whole number 0 to 50 | The cap for organizers with no settings row. Organizers that have a cap set by a reviewer or at approval are not affected |
 

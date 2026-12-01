@@ -72,7 +72,9 @@ for select to authenticated
 using (status = 'published' and valid_until > now());
 
 -- The same two guards as organizer events: a revoked organizer's deals and,
--- with the kill switch off, every organizer deal are hidden.
+-- with the kill switch off, every organizer deal are hidden from students.
+-- The kill switch does not hide anything from reviewers, who still need to see
+-- listings to moderate them.
 create policy deals_hide_revoked_organizers on public.deals
 as restrictive for select to authenticated
 using (
@@ -86,7 +88,7 @@ using (
 
 create policy deals_hide_when_organizer_content_disabled on public.deals
 as restrictive for select to authenticated
-using ((select public.organizer_content_enabled()));
+using ((select public.organizer_content_enabled()) or (select public.is_content_reviewer()));
 
 -- The ledger and the audit trail learn about deals.
 alter table public.organizer_publications
@@ -100,13 +102,16 @@ alter table public.audit_log add column deal_id uuid;
 
 -- Every student read of events (the feed, details, map and organizer-filter
 -- RPCs, and the occurrence and category parent policies) is security invoker,
--- so one restrictive policy covers them all. Localist events are not touched.
+-- so one restrictive policy covers them all. Localist events are not touched,
+-- and reviewers keep seeing organizer events so they can moderate them while
+-- the switch is off.
 create policy events_hide_when_organizer_content_disabled on public.events
 as restrictive for select to authenticated
 using (
   organizer_id is null
   or source_type <> 'amherst_connect'
   or (select public.organizer_content_enabled())
+  or (select public.is_content_reviewer())
 );
 
 -- ── 3. Saved-event reminders skip hidden listings ───────────────────────────
@@ -185,6 +190,50 @@ as $$
       and coalesce(to_jsonb(event)->>'duplicate_review_status', 'clear') in ('clear', 'released')
   );
 $$;
+
+-- The claim step has to apply the same two predicates. Without them it would
+-- claim deliveries for hidden organizer events and burn their attempts (a row
+-- stops being claimable after 3) while the switch is off or the organizer is
+-- revoked, so a reminder could be lost for good. Everything else is the 2.x
+-- definition: same signature, security definer with an empty search_path (it
+-- reads auth.sessions) and the same service_role-only grants.
+create or replace function public.claim_saved_event_deliveries()
+returns table (notification_id uuid, auth_session_id uuid, attempt_token uuid, push_token text, event_title text)
+language sql volatile security definer set search_path = '' as $$
+  with eligible as (
+    select delivery.notification_id, delivery.auth_session_id, device.expo_push_token, event.title
+    from public.notification_deliveries delivery
+    join public.notification_inbox notice on notice.id = delivery.notification_id
+    join public.push_devices device on device.auth_session_id = delivery.auth_session_id and device.profile_id = notice.profile_id
+    join auth.sessions session on session.id = device.auth_session_id
+    join public.profiles profile on profile.id = notice.profile_id
+    join public.event_occurrences occurrence on occurrence.id = notice.occurrence_id
+    join public.events event on event.id = occurrence.event_id
+    join public.bookmarks bookmark on bookmark.profile_id = notice.profile_id and bookmark.event_id = event.id
+    where delivery.completed_at is null and delivery.attempts < 3 and delivery.retry_after <= now()
+      and (session.not_after is null or session.not_after > now())
+      and profile.notify_saved_reminders
+      and event.status = 'published' and event.visibility in ('public', 'authenticated')
+      and (event.organizer_id is null or exists (
+        select 1 from public.organizers organizer
+        where organizer.id = event.organizer_id and organizer.posting_revoked_at is null))
+      and (event.organizer_id is null or event.source_type <> 'amherst_connect'
+        or public.organizer_content_enabled())
+      and occurrence.status = 'scheduled' and occurrence.starts_at > now()
+      and coalesce(to_jsonb(event)->>'duplicate_review_status', 'clear') in ('clear', 'released')
+    order by occurrence.starts_at, delivery.notification_id, delivery.auth_session_id
+    limit 25
+    for update of delivery skip locked
+  )
+  update public.notification_deliveries delivery
+  set attempts = delivery.attempts + 1, attempt_token = gen_random_uuid(),
+    retry_after = now() + interval '5 minutes'
+  from eligible
+  where delivery.notification_id = eligible.notification_id and delivery.auth_session_id = eligible.auth_session_id
+  returning delivery.notification_id, delivery.auth_session_id, delivery.attempt_token, eligible.expo_push_token, eligible.title;
+$$;
+revoke all on function public.claim_saved_event_deliveries() from public, anon, authenticated;
+grant execute on function public.claim_saved_event_deliveries() to service_role;
 
 -- ── 4. Localist sync switch ─────────────────────────────────────────────────
 
@@ -928,8 +977,10 @@ $$;
 -- ── 8. Withdraw an event or a deal ──────────────────────────────────────────
 
 -- Replaces the 2.2 version: 'deal' now works with the same semantics as 'event'
--- (idempotent, not_editable once removed or expired, the slot comes back only
--- for a listing published this week). Event behaviour is unchanged.
+-- (idempotent, not_editable once removed or expired). The slot comes back only
+-- for a listing published this week that has not started yet: an event's
+-- earliest occurrence, or a deal's valid_from, must still be in the future. A
+-- later withdrawal still succeeds, with slotRestored false.
 create or replace function public.withdraw_organizer_listing(p_input jsonb)
 returns jsonb
 language plpgsql
@@ -1022,14 +1073,15 @@ begin
     where id = v_listing_id;
     perform set_config('amherst.listing_rpc', 'off', true);
 
-    -- Only a listing published this week gives its slot back; legacy events
-    -- have no ledger row, which is fine.
+    -- Only a listing published this week and not yet started gives its slot
+    -- back; legacy events have no ledger row, which is fine.
     update public.organizer_publications
     set counts_toward_cap = false,
         released_at = now()
     where event_id = v_listing_id
       and counts_toward_cap
-      and week_start = public.publication_week_start();
+      and week_start = public.publication_week_start()
+      and (select min(o.starts_at) from public.event_occurrences o where o.event_id = v_listing_id) > now();
   else
     update public.deals
     set status = 'withdrawn',
@@ -1044,7 +1096,8 @@ begin
         released_at = now()
     where deal_id = v_listing_id
       and counts_toward_cap
-      and week_start = public.publication_week_start();
+      and week_start = public.publication_week_start()
+      and v_deal.valid_from > now();
   end if;
   get diagnostics v_restored = row_count;
 
@@ -1606,9 +1659,12 @@ end;
 $$;
 
 -- Every organizer event and deal for the moderation list. status is derived:
--- 'hidden' for a live listing students cannot see (its organizer's posting is
--- revoked, or the kill switch is off), else live / withdrawn / removed /
--- expired. p_status filters on that value. Deals report validFrom/validUntil
+-- 'expired' for a published listing whose end has passed even before the
+-- expiry job has run (an event: the latest end over its occurrences, or start
+-- where there is no end; a deal: valid_until), 'hidden' for a live listing
+-- students cannot see (its organizer's posting is revoked, or the kill switch
+-- is off), else live / withdrawn / removed / expired. p_status filters on that
+-- value. Deals report validFrom/validUntil
 -- both as starts_at/ends_at and as valid_from/valid_until.
 create function public.reviewer_list_listings(
   p_organizer_id uuid default null,
@@ -1663,6 +1719,8 @@ begin
       org.name,
       e.title,
       case when e.status <> 'published' then e.status
+           when (select max(coalesce(x.ends_at, x.starts_at))
+                 from public.event_occurrences x where x.event_id = e.id) <= now() then 'expired'
            when org.posting_revoked_at is not null or not v_enabled then 'hidden'
            else 'live' end,
       oc.starts_at,
@@ -1693,6 +1751,7 @@ begin
       org.name,
       d.title,
       case when d.status <> 'published' then d.status
+           when d.valid_until <= now() then 'expired'
            when org.posting_revoked_at is not null or not v_enabled then 'hidden'
            else 'live' end,
       d.valid_from,

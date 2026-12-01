@@ -622,7 +622,7 @@ grant select on before_withdraw to authenticated;
 select is(pg_temp.wd(pg_temp.deal_of('84000000-0000-4000-8000-000000000001')),
   jsonb_build_object('ok', true, 'listingId', pg_temp.deal_of('84000000-0000-4000-8000-000000000001'),
     'remainingThisWeek', (select remaining from before_withdraw) + 1),
-  'withdrawing a deal published this week returns its slot');
+  'withdrawing a deal published this week that has not started returns its slot');
 reset role;
 select results_eq(
   $$select counts_toward_cap, released_at is not null from organizer_publications
@@ -644,6 +644,29 @@ select is(pg_temp.wd(pg_temp.deal_of('84000000-0000-4000-8000-000000000001')) ->
 reset role;
 select is((select count(*) from audit_log where deal_id = pg_temp.deal_of('84000000-0000-4000-8000-000000000001')
     and action = 'listing_withdrawn'), 1::bigint, 'the second withdrawal writes no audit row');
+
+-- A deal published this week whose valid_from has passed gives no slot back;
+-- the withdrawal itself succeeds.
+set local role authenticated;
+select pg_temp.as_user('a0000000-0000-4000-8000-000000000007');
+select is(pg_temp.pubd(pg_temp.dinput(jsonb_build_object('requestKey', '84000000-0000-4000-8000-0000000000b1',
+    'title', 'Already Started Deal', 'validFrom', pg_temp.ny_today()))) ->> 'ok', 'true',
+  'a deal that is already valid is published');
+create temporary table before_started as select pg_temp.remaining() as remaining;
+grant select on before_started to authenticated;
+select is(pg_temp.wd(pg_temp.deal_of('84000000-0000-4000-8000-0000000000b1')),
+  jsonb_build_object('ok', true, 'listingId', pg_temp.deal_of('84000000-0000-4000-8000-0000000000b1'),
+    'remainingThisWeek', (select remaining from before_started)),
+  'withdrawing a same-week deal whose valid_from has passed succeeds without returning a slot');
+reset role;
+select results_eq(
+  $$select counts_toward_cap, released_at is null from organizer_publications
+    where deal_id = pg_temp.deal_of('84000000-0000-4000-8000-0000000000b1')$$,
+  $$values (true, true)$$, 'the ledger row of a started deal still counts');
+select is((select details ->> 'slotRestored' from audit_log where deal_id = pg_temp.deal_of('84000000-0000-4000-8000-0000000000b1')
+    and action = 'listing_withdrawn'), 'false', 'the audit row records no slot restored for a started deal');
+select is((select status from deals where id = pg_temp.deal_of('84000000-0000-4000-8000-0000000000b1')), 'withdrawn',
+  'the started deal is withdrawn');
 
 -- A deal published in an earlier week does not give a slot back.
 select pg_temp.fixture_deal('84000000-0000-4000-8000-0000000000a1', 'b0000000-0000-4000-8000-000000000099', 'Old Week Deal',
@@ -718,8 +741,11 @@ select is((select count(*) from (
     select i ->> 'status' as status, lag(i ->> 'status') over (order by ord) as previous
     from jsonb_array_elements((select list from my_list)) with ordinality as t(i, ord)) x
   where status = 'live' and previous <> 'live'), 0::bigint, 'live listings come before the others');
+-- Only deals written by this file (now() is the transaction start), so deals
+-- left behind by earlier local runs do not count.
 select is((select count(*) from jsonb_array_elements((select list from my_list)) i
-    where i ->> 'listingType' = 'deal'), 7::bigint, 'the list holds this organizer''s seven deals');
+    where i ->> 'listingType' = 'deal' and (i ->> 'publishedAt')::timestamptz >= now()), 8::bigint,
+  'the list holds the deals this test created for this organizer');
 reset role;
 
 -- ── Student visibility ───────────────────────────────────────────────────────
@@ -879,6 +905,20 @@ select is((select count(*) from events where source_type = 'localist' and id in 
   (select count(*) from localist_before), 'off: every Localist event is still readable');
 select is((select count(*) from event_feed_filtered(now(), p_search => 'Switch Admin')), 1::bigint,
   'off: an event with no organizer is not an organizer event and stays');
+-- The switch hides listings from students, not from reviewers.
+select pg_temp.as_user('a0000000-0000-4000-8000-000000000008');
+select is((select count(*) from events where id = (select organizer_event from switch_ids)), 1::bigint,
+  'off: a reviewer can still read the organizer event');
+select is((select count(*) from event_occurrences where event_id = (select organizer_event from switch_ids)), 1::bigint,
+  'off: and its occurrence');
+select is((select count(*) from deals where id = pg_temp.deal_titled('Zebra Deal')), 1::bigint,
+  'off: a reviewer can still read an organizer deal');
+select is((select count(*) from deal_feed(p_search => 'Zebra')), 3::bigint, 'off: and the deal feed shows the deals to a reviewer');
+select pg_temp.as_user('a0000000-0000-4000-8000-000000000001');
+select is((select count(*) from events where id = (select organizer_event from switch_ids)), 0::bigint,
+  'off: a student still cannot read the organizer event');
+select is((select count(*) from deals where id = pg_temp.deal_titled('Zebra Deal')), 0::bigint,
+  'off: a student still cannot read an organizer deal');
 reset role;
 update app_config set value = 'true'::jsonb where key = 'organizer_content_enabled';
 set local role authenticated;
@@ -951,6 +991,32 @@ select pg_temp.fixture_deal('86000000-0000-4000-8000-0000000000b2', 'f7000000-00
   interval '-5 days', interval '1 hour');
 select pg_temp.fixture_deal('86000000-0000-4000-8000-0000000000b3', 'f7000000-0000-4000-8000-000000000004', 'Y ended withdrawn', 'withdrawn',
   interval '-5 days', interval '-1 minute');
+
+-- Before the job has run, the moderation list already shows ended listings as expired.
+set local role authenticated;
+select pg_temp.as_user('a0000000-0000-4000-8000-000000000008');
+select results_eq(
+  $$select title, status from reviewer_list_listings(p_organizer_id => 'f7000000-0000-4000-8000-000000000004')
+    where title like 'X %' or title like 'Y %' or title like 'Expiring %' order by title$$,
+  $$values ('Expiring Deal'::text, 'expired'::text), ('Expiring Event', 'expired'), ('X ended', 'expired'),
+           ('X ended withdrawn', 'withdrawn'), ('X no end time', 'expired'), ('X ongoing', 'live'), ('X upcoming', 'live'),
+           ('Y active', 'live'), ('Y ended', 'expired'), ('Y ended withdrawn', 'withdrawn')$$,
+  'a published listing whose end has passed is listed as expired before the expiry job runs');
+select is((select count(*) from reviewer_list_listings(p_organizer_id => 'f7000000-0000-4000-8000-000000000004', p_status => 'live')),
+  3::bigint, 'and is not counted as live');
+reset role;
+update organizers set posting_revoked_at = now(), posting_revoked_by = 'a0000000-0000-4000-8000-000000000008',
+  posting_revocation_reason = 'test' where id = 'f7000000-0000-4000-8000-000000000004';
+set local role authenticated;
+select pg_temp.as_user('a0000000-0000-4000-8000-000000000008');
+select results_eq(
+  $$select title, status from reviewer_list_listings(p_organizer_id => 'f7000000-0000-4000-8000-000000000004')
+    where title in ('X ended', 'Y ended', 'X ongoing', 'Y active') order by title$$,
+  $$values ('X ended'::text, 'expired'::text), ('X ongoing', 'hidden'), ('Y active', 'hidden'), ('Y ended', 'expired')$$,
+  'ended listings of a revoked organizer are expired, the others hidden');
+reset role;
+update organizers set posting_revoked_at = null, posting_revoked_by = null, posting_revocation_reason = null
+  where id = 'f7000000-0000-4000-8000-000000000004';
 
 select is(expire_organizer_listings(), 5, 'expiry returns how many listings it expired');
 select results_eq(
@@ -1662,8 +1728,41 @@ update organizers set posting_revoked_at = null, posting_revoked_by = null, post
   where id = 'f7000000-0000-4000-8000-000000000003';
 set local role service_role;
 select is(public.enqueue_saved_event_reminders(), 1, 'a good-standing organizer''s event gets one');
+reset role;
+create function pg_temp.attempts_for(p_event uuid) returns integer language sql security definer as $$
+  select max(d.attempts) from public.notification_deliveries d
+    join public.notification_inbox n on n.id = d.notification_id
+    join public.event_occurrences o on o.id = n.occurrence_id
+  where o.event_id = p_event;
+$$;
+-- A pending delivery of a hidden organizer event is not claimed, so its
+-- attempts are not burned, while the switch is off or the organizer is revoked.
+select is(pg_temp.attempts_for('89000000-0000-4000-8000-0000000000e1'), 0, 'the organizer event''s delivery is pending');
+update app_config set value = 'false'::jsonb where key = 'organizer_content_enabled';
+set local role service_role;
 create temporary table claimed as select * from public.claim_saved_event_deliveries();
 reset role;
+select is((select count(*) from claimed c join notification_inbox n on n.id = c.notification_id
+    join event_occurrences o on o.id = n.occurrence_id where o.event_id = '89000000-0000-4000-8000-0000000000e1'), 0::bigint,
+  'with the kill switch off the organizer event''s delivery is not claimed');
+select is(pg_temp.attempts_for('89000000-0000-4000-8000-0000000000e1'), 0, 'and its attempts are not used up');
+select is((select count(*) from claimed c join notification_inbox n on n.id = c.notification_id
+    join event_occurrences o on o.id = n.occurrence_id where o.event_id = '89000000-0000-4000-8000-0000000000e2'), 1::bigint,
+  'the Localist event''s delivery is claimed');
+update app_config set value = 'true'::jsonb where key = 'organizer_content_enabled';
+update organizers set posting_revoked_at = now(), posting_revoked_by = 'a0000000-0000-4000-8000-000000000008',
+  posting_revocation_reason = 'test' where id = 'f7000000-0000-4000-8000-000000000003';
+set local role service_role;
+select is((select count(*) from public.claim_saved_event_deliveries()), 0::bigint, 'a revoked organizer''s delivery is not claimed');
+reset role;
+select is(pg_temp.attempts_for('89000000-0000-4000-8000-0000000000e1'), 0, 'and its attempts are not used up either');
+update organizers set posting_revoked_at = null, posting_revoked_by = null, posting_revocation_reason = null
+  where id = 'f7000000-0000-4000-8000-000000000003';
+-- Back in good standing with the switch on, the delivery is claimed.
+set local role service_role;
+insert into claimed select * from public.claim_saved_event_deliveries();
+reset role;
+select is(pg_temp.attempts_for('89000000-0000-4000-8000-0000000000e1'), 1, 'once visible again the delivery is claimed');
 select is((select count(*) from claimed c join notification_inbox n on n.id = c.notification_id
     join event_occurrences o on o.id = n.occurrence_id where o.event_id = '89000000-0000-4000-8000-0000000000e1'), 1::bigint,
   'its delivery is claimed');
