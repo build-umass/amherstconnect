@@ -22,19 +22,20 @@ export interface ListingRepository {
 }
 
 // ---------------------------------------------------------------------------
-// Fixtures (IDs match supabase/seed.sql)
+// Fixtures (venue IDs match supabase/seed.sql)
 
 export const FIXTURE_ORGANIZER_ID = 'b0000000-0000-4000-8000-000000000099';
 
+/** The eight approved categories, with IDs and slugs from scripts/importer/localist-local-catalog.json. */
 export const FIXTURE_CATEGORIES: CategoryOption[] = [
-  { id: 'd0000000-0000-4000-8000-000000000001', name: 'Music', slug: 'music' },
+  { id: 'f444f2aa-461f-4e0b-8c6f-6395ee98993b', name: 'Talks & Lectures', slug: 'talks-lectures' },
+  { id: '30bd3ddd-3100-4757-82a4-aa94068a8f41', name: 'Workshops & Classes', slug: 'workshops-classes' },
   { id: 'd0000000-0000-4000-8000-000000000002', name: 'Arts & Culture', slug: 'arts-culture' },
   { id: 'd0000000-0000-4000-8000-000000000003', name: 'Sports & Recreation', slug: 'sports-recreation' },
-  { id: 'd0000000-0000-4000-8000-000000000004', name: 'Academic & Talks', slug: 'academic-talks' },
+  { id: 'a137e470-0b1a-4ce0-8c04-f7832f436f7b', name: 'Career & Networking', slug: 'career-networking' },
+  { id: '2f7aee1e-9cd3-4045-8f57-7701be5e58fc', name: 'Health & Wellness', slug: 'health-wellness' },
+  { id: 'b7ceced3-2cab-4b90-8473-f939a96d8031', name: 'Social & Community', slug: 'social-community' },
   { id: 'd0000000-0000-4000-8000-000000000005', name: 'Food & Drink', slug: 'food-drink' },
-  { id: 'd0000000-0000-4000-8000-000000000006', name: 'Community', slug: 'community' },
-  { id: 'd0000000-0000-4000-8000-000000000007', name: 'Wellness', slug: 'wellness' },
-  { id: 'd0000000-0000-4000-8000-000000000008', name: 'Career', slug: 'career' },
 ];
 
 export const FIXTURE_VENUES: VenueOption[] = [

@@ -3,10 +3,11 @@ import { Modal, Platform, Pressable, StyleSheet, Text, View } from 'react-native
 import DateTimePicker, { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
 import { Lucide } from '@react-native-vector-icons/lucide';
 import {
-  deviceDateToLocal,
+  LISTING_TIME_ZONE,
   formatLocalDate,
   formatLocalTime,
-  localToDeviceDate,
+  pickedToLocal,
+  pickerValue,
 } from '../../services/listingForm';
 import type { DateTimeFieldProps } from './dateTimeFieldTypes';
 import { LISTING_COLORS as C, formStyles } from './formStyles';
@@ -14,18 +15,19 @@ import { LISTING_COLORS as C, formStyles } from './formStyles';
 type Mode = 'date' | 'time';
 
 /**
- * Date box + time box using the native pickers. The picker only edits a wall
- * clock (see localToDeviceDate), so the phone's own zone doesn't matter.
+ * Date box + time box using the native pickers, which run in New York time
+ * (see pickerValue), so the phone's own zone doesn't matter.
  */
 export default function DateTimeField(props: DateTimeFieldProps) {
   const { date, time, onChangeDate, onChangeTime, minDate, timePlaceholder = 'Time', clearable, hasError, label } = props;
   const [iosMode, setIosMode] = useState<Mode | null>(null);
 
-  const current = localToDeviceDate(date, time ?? '12:00', new Date());
-  const minimumDate = minDate ? localToDeviceDate(minDate, '00:00', new Date()) : undefined;
+  const now = new Date();
+  const current = pickerValue(date, time, now);
+  const minimumDate = minDate ? pickerValue(minDate, '00:00', now) : undefined;
 
   const apply = (mode: Mode, picked: Date) => {
-    const local = deviceDateToLocal(picked);
+    const local = pickedToLocal(picked);
     if (mode === 'date') onChangeDate(local.date);
     else onChangeTime(local.time);
   };
@@ -36,6 +38,7 @@ export default function DateTimeField(props: DateTimeFieldProps) {
         value: current,
         mode,
         is24Hour: false,
+        timeZoneName: LISTING_TIME_ZONE,
         minimumDate: mode === 'date' ? minimumDate : undefined,
         onValueChange: (_event, picked) => apply(mode, picked),
       });
@@ -94,6 +97,7 @@ export default function DateTimeField(props: DateTimeFieldProps) {
                 value={current}
                 mode={iosMode}
                 display={iosMode === 'date' ? 'inline' : 'spinner'}
+                timeZoneName={LISTING_TIME_ZONE}
                 minimumDate={iosMode === 'date' ? minimumDate : undefined}
                 onValueChange={(_event, picked) => apply(iosMode, picked)}
               />

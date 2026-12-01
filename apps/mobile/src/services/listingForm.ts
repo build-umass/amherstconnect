@@ -138,24 +138,21 @@ export function formatLocalTime(time: LocalTime): string {
 }
 
 /**
- * Pickers work in the phone's zone. These treat a JS Date as a plain wall
- * clock (its device-local fields), so a picked '6:00 PM' stays 6:00 PM
- * New York time even on a phone set to another zone.
+ * The native pickers run in New York time (`timeZoneName`), so they take and
+ * return real instants. These convert between those instants and the form's
+ * wall-clock strings without using the phone's zone, so a phone in another
+ * zone (and its own DST dates) can't shift a picked time.
  */
-export function deviceDateToLocal(value: Date): { date: LocalDate; time: LocalTime } {
-  return {
-    date: `${value.getFullYear()}-${pad(value.getMonth() + 1)}-${pad(value.getDate())}`,
-    time: `${pad(value.getHours())}:${pad(value.getMinutes())}`,
-  };
+export function pickerValue(date: LocalDate | null, time: LocalTime | null, now: Date): Date {
+  const day = date && parseLocalDate(date) ? date : todayIn(LISTING_TIME_ZONE, now);
+  const clock = time && parseLocalTime(time) ? time : '12:00';
+  // A time New York skips (spring forward) can't be shown; noon always exists.
+  return zonedToUtc(day, clock, LISTING_TIME_ZONE) ?? zonedToUtc(day, '12:00', LISTING_TIME_ZONE)!;
 }
 
-export function localToDeviceDate(date: LocalDate | null, time: LocalTime | null, fallback: Date): Date {
-  const d = date ? parseLocalDate(date) : null;
-  const t = time ? parseLocalTime(time) : null;
-  const result = new Date(fallback.getTime());
-  if (d) result.setFullYear(d.year, d.month - 1, d.day);
-  if (t) result.setHours(t.hour, t.minute, 0, 0);
-  return result;
+export function pickedToLocal(picked: Date): { date: LocalDate; time: LocalTime } {
+  const { date, time } = wallClockAt(picked.getTime(), LISTING_TIME_ZONE);
+  return { date, time };
 }
 
 // ---------------------------------------------------------------------------
@@ -270,10 +267,25 @@ export type ListingField =
 
 export type FieldErrors = Partial<Record<ListingField, string>>;
 
-const HTTPS_URL = /^https:\/\/[^\s/?#@]+\.[^\s/?#@]+(?::\d+)?(?:[/?#]\S*)?$/i;
-
+/** A full https:// link to a public host, checked with the standard URL parser. */
 export function isHttpsUrl(text: string): boolean {
-  return text.length <= URL_MAX && HTTPS_URL.test(text);
+  // URL() would quietly fix 'https:example.com' and encode spaces, so check those first.
+  if (text.length > URL_MAX || /\s/.test(text) || !/^https:\/\//i.test(text)) return false;
+  let url: URL;
+  try {
+    url = new URL(text); // throws on bad ports like ':abc' or ':99999'
+  } catch {
+    return false;
+  }
+  const host = url.hostname;
+  return (
+    url.protocol === 'https:' &&
+    !url.username &&
+    !url.password &&
+    host.includes('.') &&
+    !host.startsWith('.') &&
+    !host.endsWith('.')
+  );
 }
 
 export type ListingSubmission =

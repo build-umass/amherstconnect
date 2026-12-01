@@ -2,17 +2,17 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   charCount,
-  deviceDateToLocal,
   emptyDraft,
   fieldErrorsFromServer,
   formatLocalDate,
   formatLocalTime,
   isHttpsUrl,
   isRetryable,
-  localToDeviceDate,
   parseLocalDate,
   parseLocalTime,
   pickVenue,
+  pickedToLocal,
+  pickerValue,
   prepareListing,
   publishErrorMessage,
   remainingText,
@@ -32,7 +32,7 @@ const NY = 'America/New_York';
 // Fri Nov 20 2026, 10:00 AM in New York.
 const now = new Date('2026-11-20T15:00:00Z');
 const ids = { organizerId: 'org-1', requestKey: 'key-1' };
-const MUSIC = 'd0000000-0000-4000-8000-000000000001';
+const TALKS = 'f444f2aa-461f-4e0b-8c6f-6395ee98993b';
 const ARTS = 'd0000000-0000-4000-8000-000000000002';
 
 const eventDraft = (overrides = {}) => ({
@@ -40,7 +40,7 @@ const eventDraft = (overrides = {}) => ({
   title: 'Author reading and book signing',
   description: 'Meet a local author and get your copy signed.',
   locationText: '1 Main St, Amherst',
-  categoryIds: [MUSIC],
+  categoryIds: [TALKS],
   startDate: '2026-12-05',
   startTime: '18:00',
   ...overrides,
@@ -87,7 +87,7 @@ test('wallClockAt and todayIn use the New York date, not UTC', () => {
 // --- Shared fields --------------------------------------------------------
 
 test('a valid event becomes a publishEvent input', () => {
-  const result = prepareListing(eventDraft({ categoryIds: [MUSIC, ARTS], listingUrl: ' https://example.com ' }), ids, now);
+  const result = prepareListing(eventDraft({ categoryIds: [TALKS, ARTS], listingUrl: ' https://example.com ' }), ids, now);
   assert.equal(result.ok, true);
   assert.deepEqual(result.submission, {
     type: 'event',
@@ -98,7 +98,7 @@ test('a valid event becomes a publishEvent input', () => {
       description: 'Meet a local author and get your copy signed.',
       listingUrl: 'https://example.com',
       location: { venueId: null, streetAddress: '1 Main St, Amherst' },
-      categoryIds: [MUSIC, ARTS],
+      categoryIds: [TALKS, ARTS],
       startsAt: '2026-12-05T23:00:00.000Z',
       endsAt: null,
       timezone: NY,
@@ -158,22 +158,22 @@ test('events need at least one category; deals need one', () => {
 });
 
 test('toggleCategory adds and removes for events, replaces for deals', () => {
-  let d = toggleCategory(eventDraft({ categoryIds: [] }), MUSIC);
+  let d = toggleCategory(eventDraft({ categoryIds: [] }), TALKS);
   d = toggleCategory(d, ARTS);
-  assert.deepEqual(d.categoryIds, [MUSIC, ARTS]);
-  assert.deepEqual(toggleCategory(d, MUSIC).categoryIds, [ARTS]);
-  assert.deepEqual(toggleCategory(dealDraft({ categoryIds: [MUSIC] }), ARTS).categoryIds, [ARTS]);
+  assert.deepEqual(d.categoryIds, [TALKS, ARTS]);
+  assert.deepEqual(toggleCategory(d, TALKS).categoryIds, [ARTS]);
+  assert.deepEqual(toggleCategory(dealDraft({ categoryIds: [TALKS] }), ARTS).categoryIds, [ARTS]);
 });
 
 test('switching type keeps shared fields; a deal keeps only the first category', () => {
-  const event = eventDraft({ categoryIds: [MUSIC, ARTS], listingUrl: 'https://example.com' });
+  const event = eventDraft({ categoryIds: [TALKS, ARTS], listingUrl: 'https://example.com' });
   const deal = switchListingType(event, 'deal');
   assert.equal(deal.type, 'deal');
   assert.equal(deal.title, event.title);
   assert.equal(deal.description, event.description);
   assert.equal(deal.locationText, event.locationText);
   assert.equal(deal.listingUrl, event.listingUrl);
-  assert.deepEqual(deal.categoryIds, [MUSIC]);
+  assert.deepEqual(deal.categoryIds, [TALKS]);
   assert.equal(switchListingType(deal, 'deal'), deal);
 });
 
@@ -311,13 +311,34 @@ test('picked dates and times display like the mockup', () => {
   assert.equal(formatLocalTime('12:00'), '12:00 PM');
 });
 
-test('picker values round-trip as a wall clock in any phone time zone', () => {
-  const fallback = new Date(2026, 0, 1, 9, 15);
-  const picked = localToDeviceDate('2026-11-14', '18:30', fallback);
-  assert.deepEqual(deviceDateToLocal(picked), { date: '2026-11-14', time: '18:30' });
-  // Missing parts keep the fallback's.
-  assert.deepEqual(deviceDateToLocal(localToDeviceDate(null, '07:45', fallback)), { date: '2026-01-01', time: '07:45' });
-  assert.deepEqual(deviceDateToLocal(localToDeviceDate('2026-03-03', null, fallback)), { date: '2026-03-03', time: '09:15' });
+test('picker values are New York instants', () => {
+  assert.equal(pickerValue('2026-11-14', '18:30', now).toISOString(), '2026-11-14T23:30:00.000Z');
+  assert.deepEqual(pickedToLocal(new Date('2026-11-14T23:30:00Z')), { date: '2026-11-14', time: '18:30' });
+  // Missing parts: today in New York, noon.
+  assert.deepEqual(pickedToLocal(pickerValue(null, '07:45', now)), { date: '2026-11-20', time: '07:45' });
+  assert.deepEqual(pickedToLocal(pickerValue('2026-03-03', null, now)), { date: '2026-03-03', time: '12:00' });
+  // A time New York skips falls back to noon that day.
+  assert.deepEqual(pickedToLocal(pickerValue('2026-03-08', '02:30', now)), { date: '2026-03-08', time: '12:00' });
+});
+
+test('picked times never shift on a phone in another time zone', () => {
+  const original = process.env.TZ;
+  // Each zone changes its clocks on a date New York doesn't, which used to shift the picked hour.
+  const cases = [
+    ['Europe/London', '2026-03-29', '01:30'],
+    ['Australia/Sydney', '2026-10-04', '02:30'],
+    ['America/Los_Angeles', '2026-11-01', '01:30'],
+    ['Asia/Kolkata', '2026-11-14', '18:00'],
+  ];
+  try {
+    for (const [zone, date, time] of cases) {
+      process.env.TZ = zone;
+      assert.deepEqual(pickedToLocal(pickerValue(date, time, now)), { date, time }, zone);
+    }
+  } finally {
+    if (original === undefined) delete process.env.TZ;
+    else process.env.TZ = original;
+  }
 });
 
 test('wallClockAt follows New York across both DST changes', () => {
@@ -347,7 +368,7 @@ test('an empty form reports every required field at once', () => {
 });
 
 test('submitted text is trimmed and categories are copied', () => {
-  const categoryIds = [MUSIC];
+  const categoryIds = [TALKS];
   const result = prepareListing(
     eventDraft({ title: '  Jazz night ', description: '\nLive trio.\n', locationText: '  1 Main St ', categoryIds }),
     ids,
@@ -372,6 +393,25 @@ test('links are case-insensitive and capped at 2,048 characters', () => {
   assert.equal(isHttpsUrl(`https://example.com/${'a'.repeat(2028)}`), true);
   assert.equal(isHttpsUrl(`https://example.com/${'a'.repeat(2029)}`), false);
   assert.equal(isHttpsUrl('https://user@example.com'), false);
+});
+
+test('malformed links are rejected by the URL parser', () => {
+  for (const bad of [
+    'https://example.com:abc',
+    'https://example.com:99999',
+    'https:example.com',
+    'https:/example.com',
+    'https://.example.com',
+    'https://example.com./a',
+    'https://user:pass@example.com',
+    'https://example.com/a b',
+    'https://exa[mple.com',
+  ]) {
+    assert.equal(isHttpsUrl(bad), false, bad);
+  }
+  for (const ok of ['https://example.com:443/a', 'https://example.com:8080', 'https://my-site.co.uk/path?q=a%20b']) {
+    assert.equal(isHttpsUrl(ok), true, ok);
+  }
 });
 
 test('a multi-day event across the fall-back change keeps both offsets', () => {
@@ -420,9 +460,9 @@ test('deal times on a skipped DST time are rejected', () => {
 });
 
 test('switching back from deal to event keeps event times and the one category', () => {
-  const event = eventDraft({ categoryIds: [MUSIC, ARTS], endDate: '2026-12-05', endTime: '20:00' });
+  const event = eventDraft({ categoryIds: [TALKS, ARTS], endDate: '2026-12-05', endTime: '20:00' });
   const back = switchListingType(switchListingType(event, 'deal'), 'event');
-  assert.deepEqual(back.categoryIds, [MUSIC]);
+  assert.deepEqual(back.categoryIds, [TALKS]);
   assert.equal(back.startTime, '18:00');
   assert.equal(back.endTime, '20:00');
 });

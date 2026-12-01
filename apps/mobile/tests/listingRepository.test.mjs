@@ -126,9 +126,15 @@ test('venue search with no match is empty', async () => {
   assert.deepEqual(await repo.searchVenues('zzz'), []);
 });
 
-test('fixture IDs match supabase/seed.sql', async () => {
-  const seed = readFileSync(new URL('../../../supabase/seed.sql', import.meta.url), 'utf8');
+test('fixture categories are the eight approved ones from the Localist importer', async () => {
+  const catalog = JSON.parse(
+    readFileSync(new URL('../../../scripts/importer/localist-local-catalog.json', import.meta.url), 'utf8'),
+  );
   const repo = createFixtureListingRepository({ delayMs: 0 });
-  for (const c of await repo.listCategories()) assert.ok(seed.includes(`'${c.id}', '${c.name}', '${c.slug}'`), c.name);
+  assert.deepEqual(await repo.listCategories(), catalog.catalog.categories);
+});
+
+test('fixture venue IDs match supabase/seed.sql', () => {
+  const seed = readFileSync(new URL('../../../supabase/seed.sql', import.meta.url), 'utf8');
   for (const v of FIXTURE_VENUES) assert.ok(seed.includes(`'${v.id}', '${v.name}'`), v.name);
 });
