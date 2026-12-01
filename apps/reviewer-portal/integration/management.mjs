@@ -65,7 +65,9 @@ try {
   assert.ok(!(await repository.events()).some(row => row.id === eventId));
   const after = await student.client.from('events').select('id').eq('id', eventId);
   assert.ifError(after.error); assert.equal(after.data.length, 0);
-  assert.ok((await repository.audit(organizerId)).some(row => row.action === 'event_update' && row.event_id === eventId && row.actor_profile_id === reviewer.id));
+  assert.ok((await repository.audit(organizerId)).some(row => row.action === 'listing_removed' && row.event_id === eventId && row.actor_profile_id === reviewer.id));
+  const removed = await admin.from('events').select('status, status_reason').eq('id', eventId).single();
+  assert.ifError(removed.error); assert.equal(removed.data.status, 'removed');
   const membership = await applicant.client.rpc('can_manage_organizer', { p_organizer_id: organizerId });
   assert.ifError(membership.error); assert.equal(membership.data, true);
   assert.equal((await repository.organizers()).find(row => row.id === organizerId).organizer_publishing_settings.weekly_cap, 3);
