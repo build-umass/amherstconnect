@@ -133,7 +133,7 @@ context)` and disable posting, instead of the remaining-count text.
 | `location.venueId` | `event_occurrences.venue_id`, `location_name` null. Map uses the venue's coordinates |
 | `location.streetAddress` | `event_occurrences.location_name` (trimmed), `venue_id` null. No coordinates, so the listing stays off the Map until an admin sets `event_occurrences.coordinates` |
 | `categoryIds[0]` | `events.primary_category_id` |
-| `categoryIds` (all) | `event_categories` rows, duplicates removed. The table has no ordering column, so only `categoryIds[0]` (the primary category) is distinguished; the other categories carry no order |
+| `categoryIds` (all) | `event_categories` rows, duplicates removed. Categories are kept in the order given: each row's `created_at` is stamped one microsecond after the previous one, and `list_my_organizer_listings` orders by it. `categoryIds[0]` is the primary category |
 | `startsAt` | `event_occurrences.starts_at` |
 | `endsAt` | `event_occurrences.ends_at` (null allowed) |
 | `timezone` | Must be `America/New_York`. Not stored; `events.timezone` is always set to it |

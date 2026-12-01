@@ -261,10 +261,35 @@ test('withdrawing gives the slot back only for a listing published this week tha
   // Withdrawing again changes nothing.
   assert.equal((await repo.withdrawListing(withdrawal(upcoming.listingId))).remainingThisWeek, 1);
 
-  clock = new Date('2026-12-07T15:00:00.000Z'); // The next Monday-week: published last week
-  assert.equal((await repo.withdrawListing(withdrawal(lastWeek.listingId))).remainingThisWeek, 1);
+  // The next Monday-week: the server counts only this week's ledger entries, so
+  // the full cap is back and withdrawing a listing from last week changes nothing.
+  clock = new Date('2026-12-07T15:00:00.000Z');
+  assert.equal((await repo.getPublishingContext(FIXTURE_ORGANIZER_ID)).remainingThisWeek, 3);
+  assert.equal((await repo.withdrawListing(withdrawal(lastWeek.listingId))).remainingThisWeek, 3);
   const listings = await repo.listMyListings(FIXTURE_ORGANIZER_ID);
   assert.deepEqual(listings.map((l) => l.status), ['withdrawn', 'withdrawn', 'withdrawn']);
+});
+
+test('the weekly count starts over when the clock moves into a new week, for events and deals', async () => {
+  let clock = new Date('2026-12-01T15:00:00.000Z'); // Tuesday
+  const repo = createFixtureListingRepository({ delayMs: 0, now: () => clock, remainingThisWeek: 3 });
+  const deal = (key) => ({
+    ...event(key),
+    categoryId: FIXTURE_CATEGORIES[1].id,
+    validFrom: '2026-12-20T05:00:00.000Z',
+    validUntil: '2026-12-31T05:00:00.000Z',
+    terms: 'Show a student ID.',
+    eligibilityNote: null,
+  });
+  await repo.publishEvent(event('k1'));
+  await repo.publishDeal(deal('d1'));
+  assert.equal((await repo.publishEvent(event('k2'))).remainingThisWeek, 0);
+  assert.equal((await repo.publishDeal(deal('d2'))).code, 'weekly_cap_reached');
+
+  clock = new Date('2026-12-07T15:00:00.000Z'); // Monday of the next week
+  assert.equal((await repo.getPublishingContext(FIXTURE_ORGANIZER_ID)).remainingThisWeek, 3);
+  assert.equal((await repo.publishDeal(deal('d3'))).remainingThisWeek, 2);
+  assert.equal((await repo.publishEvent(event('k3'))).remainingThisWeek, 1);
 });
 
 test('a deal gives its slot back only before its validFrom', async () => {
