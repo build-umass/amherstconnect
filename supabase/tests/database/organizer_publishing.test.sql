@@ -380,6 +380,12 @@ select is(pg_temp.field_error(pg_temp.input('{"listingUrl":"https://evil.com\"x.
   'Use a full link that starts with https://', 'a host with a quote is rejected');
 select is(pg_temp.field_error(pg_temp.input('{"listingUrl":"https://exa%2Ecom/"}'), 'listingUrl'),
   'Use a full link that starts with https://', 'a host with a percent escape is rejected');
+select is(pg_temp.field_error(pg_temp.input(jsonb_build_object('listingUrl', 'https://example' || chr(8238) || 'moc.evil.com/')), 'listingUrl'),
+  'Use a full link that starts with https://', 'a host with a bidi override (U+202E) is rejected');
+select is(pg_temp.field_error(pg_temp.input(jsonb_build_object('listingUrl', 'https://exam' || chr(128) || 'ple.com/')), 'listingUrl'),
+  'Use a full link that starts with https://', 'a host with a C1 control (U+0080) is rejected');
+select is(pg_temp.field_error(pg_temp.input(jsonb_build_object('listingUrl', 'https://exa' || chr(65308) || 'mple.com/')), 'listingUrl'),
+  'Use a full link that starts with https://', 'a host with a fullwidth less-than (U+FF1C) is rejected');
 select is(pg_temp.field_error(pg_temp.input('{"title":"","listingUrl":"https://sub-domain.my_site.example.co.uk:8080/a"}'), 'listingUrl'),
   null, 'a normal host with hyphen, underscore and subdomains is accepted');
 select is(pg_temp.field_error(pg_temp.input('{"title":"","listingUrl":"https://münchen.example.de/"}'), 'listingUrl'),
