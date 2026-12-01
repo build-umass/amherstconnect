@@ -128,14 +128,30 @@ export function createFixtureListingRepository(options: FixtureOptions = {}): Fi
   const delayMs = options.delayMs ?? 400;
   const now = options.now ?? (() => new Date());
   const weeklyCap = options.weeklyCap ?? 3;
-  let remaining = options.remainingThisWeek ?? Math.min(2, weeklyCap);
+  // Like the server, the remaining count is the cap minus the ledger entries
+  // of the current America/New_York week that still count. The starting
+  // `remainingThisWeek` stands for entries made earlier in the week the
+  // fixture was created, so it stops counting once the clock moves on.
+  const startWeek = publicationWeekKey(now());
+  const startingUsed = Math.max(0, weeklyCap - (options.remainingThisWeek ?? Math.min(2, weeklyCap)));
   let simulated: ListingErrorCode | null = null;
   let nextId = 1;
   const published: { type: 'event' | 'deal'; listingId: string; input: PublishEventInput | PublishDealInput }[] = [];
   const byRequestKey = new Map<string, PublishResult>();
   const withdrawn = new Set<string>();
   const times = new Map<string, { publishedAt: string; updatedAt: string; withdrawnAt: string | null }>();
-  const publishedWeek = new Map<string, string>();
+  // One ledger entry per publish: the week it counts against, and whether a
+  // withdrawal gave the slot back.
+  const ledger = new Map<string, { week: string; refunded: boolean }>();
+
+  function remainingNow(): number {
+    const week = publicationWeekKey(now());
+    let used = week === startWeek ? startingUsed : 0;
+    for (const entry of ledger.values()) {
+      if (entry.week === week && !entry.refunded) used += 1;
+    }
+    return Math.max(0, weeklyCap - used);
+  }
 
   const wait = () => (delayMs > 0 ? new Promise<void>((resolve) => setTimeout(resolve, delayMs)) : Promise.resolve());
 
@@ -146,15 +162,14 @@ export function createFixtureListingRepository(options: FixtureOptions = {}): Fi
     if (earlier?.ok) return earlier;
     if (simulated) return FIXTURE_ERRORS[simulated];
     if (input.organizerId !== FIXTURE_ORGANIZER_ID) return FIXTURE_ERRORS.not_member;
-    if (remaining <= 0) return FIXTURE_ERRORS.weekly_cap_reached;
-    remaining -= 1;
+    if (remainingNow() <= 0) return FIXTURE_ERRORS.weekly_cap_reached;
     const listingId = `f1000000-0000-4000-8000-${String(nextId++).padStart(12, '0')}`;
     published.push({ type, listingId, input });
     const stamp = now();
     const iso = stamp.toISOString();
     times.set(listingId, { publishedAt: iso, updatedAt: iso, withdrawnAt: null });
-    publishedWeek.set(listingId, publicationWeekKey(stamp));
-    const result: PublishResult = { ok: true, listingId, remainingThisWeek: remaining };
+    ledger.set(listingId, { week: publicationWeekKey(stamp), refunded: false });
+    const result: PublishResult = { ok: true, listingId, remainingThisWeek: remainingNow() };
     byRequestKey.set(input.requestKey, result);
     return result;
   }
@@ -178,7 +193,7 @@ export function createFixtureListingRepository(options: FixtureOptions = {}): Fi
     const { listingId, ...fields } = input;
     published[index] = { ...entry, input: { ...fields, requestKey: entry.input.requestKey } as typeof entry.input };
     times.get(listingId)!.updatedAt = now().toISOString();
-    return { ok: true, listingId, remainingThisWeek: remaining };
+    return { ok: true, listingId, remainingThisWeek: remainingNow() };
   }
 
   function toListing(entry: (typeof published)[number]): OrganizerListing {
@@ -239,7 +254,7 @@ export function createFixtureListingRepository(options: FixtureOptions = {}): Fi
         organizerId,
         organizerName: options.organizerName ?? 'Sample Bookshop',
         weeklyCap,
-        remainingThisWeek: remaining,
+        remainingThisWeek: remainingNow(),
       };
     },
     publishEvent: (input) => publish('event', input),
@@ -261,13 +276,14 @@ export function createFixtureListingRepository(options: FixtureOptions = {}): Fi
         const startsAt = Date.parse(
           entry.type === 'event' ? (entry.input as PublishEventInput).startsAt : (entry.input as PublishDealInput).validFrom,
         );
-        if (publishedWeek.get(entry.listingId) === publicationWeekKey(moment) && startsAt > moment.getTime()) {
-          remaining = Math.min(remaining + 1, weeklyCap);
+        const slot = ledger.get(entry.listingId);
+        if (slot && slot.week === publicationWeekKey(moment) && startsAt > moment.getTime()) {
+          slot.refunded = true;
         }
         const stamp = moment.toISOString();
         Object.assign(times.get(entry.listingId)!, { updatedAt: stamp, withdrawnAt: stamp });
       }
-      return { ok: true, listingId: entry.listingId, remainingThisWeek: remaining };
+      return { ok: true, listingId: entry.listingId, remainingThisWeek: remainingNow() };
     },
     async listMyListings(organizerId) {
       await wait();
