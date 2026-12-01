@@ -278,8 +278,7 @@ Edit rules:
   expiry job uses) returns `not_editable` with `This listing has ended, so it
   can't be edited.` Withdrawing it is still allowed until the job marks it
   expired. A started event that is still running stays editable under the
-  rules below. Note that dropping the end of a started event leaves it with no
-  end time, so it counts as ended from then on.
+  rules below.
 - **Everything is editable while live**: `title`, `description`, `listingUrl`,
   `location`, `categoryIds` and `startsAt` / `endsAt`. Changing only the
   order of `categoryIds` counts as a change, because the first category is the
@@ -292,9 +291,12 @@ Edit rules:
   - `startsAt` must equal the stored start, otherwise field error
     `This event has started, so its start time can't change.`;
   - the 400-day and past-start checks are skipped;
-  - `endsAt`, if set, must still be in the future, otherwise field error
-    `The end must be in the future.`. The other `endsAt` rules still apply
-    (`The end must be after the start.`, `Keep the event to 30 days or fewer.`).
+  - `endsAt` is required and must still be in the future. A missing or null
+    `endsAt` gives field error `An event that has started needs an end time in
+    the future.` (otherwise dropping the end would make the event count as
+    ended on the spot), and a past one gives `The end must be in the future.`.
+    The other `endsAt` rules still apply (`The end must be after the start.`,
+    `Keep the event to 30 days or fewer.`).
 - **Changing the location clears the pin.** When `location` is in the changed
   fields, `event_occurrences.coordinates` is set to null so a geocoded old
   address does not keep its pin (readers use `coalesce(o.coordinates,
