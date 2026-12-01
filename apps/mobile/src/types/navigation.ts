@@ -1,14 +1,11 @@
 import { type NavigatorScreenParams } from '@react-navigation/native';
 import type { EventDetailParams, MapHighlight } from '../services/eventDetailsView';
-import type { OrganizerApplicationDraft, OrganizerApplicationStatus } from '../services/organizerApplications';
+import type { OrganizerApplicationDraft, OrganizerApplicationRecord } from '../services/organizerApplications';
 
 export type OrganizerFlowParamList = {
-  OrganizerApplication: { draft?: OrganizerApplicationDraft } | undefined;
+  OrganizerApplication: { application?: OrganizerApplicationRecord } | undefined;
   OrganizerApplicationStatus: {
-    status?: OrganizerApplicationStatus;
-    draft: OrganizerApplicationDraft;
-    submittedAt: string;
-    reviewerNote?: string | null;
+    application: OrganizerApplicationRecord;
   };
 };
 
