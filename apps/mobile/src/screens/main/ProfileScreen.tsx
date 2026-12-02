@@ -18,6 +18,8 @@ import { useSavedEvents } from '../../hooks/useBookmarks';
 import EventCard from '../../components/EventCard';
 import type { Event } from '../../types/event';
 import type { ProfileStackParamList } from '../../types/navigation';
+import { ORGANIZER_STATUS_LABELS, type OrganizerApplicationRecord } from '../../services/organizerApplications';
+import { loadMyOrganizerApplication } from '../../services/organizerApplicationRepository';
 
 const MAROON = '#881c1c';
 
@@ -55,6 +57,9 @@ export default function ProfileScreen() {
   const initialSavedFocus = useRef(true);
 
   const [activeTab, setActiveTab] = useState<ProfileTab>('saved');
+  const [organizerApplication, setOrganizerApplication] = useState<OrganizerApplicationRecord | null>(null);
+  const [loadingOrganizerApplication, setLoadingOrganizerApplication] = useState(true);
+  const [organizerApplicationError, setOrganizerApplicationError] = useState<string | null>(null);
   const initial = (profile?.displayName ?? 'U').charAt(0).toUpperCase();
   const interests = profile?.interests ?? [];
 
@@ -67,6 +72,22 @@ export default function ProfileScreen() {
       void refetchSaved();
     }, [refetchSaved]),
   );
+
+  const refreshOrganizerApplication = useCallback(async () => {
+    setLoadingOrganizerApplication(true);
+    setOrganizerApplicationError(null);
+    try {
+      setOrganizerApplication(await loadMyOrganizerApplication());
+    } catch (error) {
+      setOrganizerApplicationError(error instanceof Error ? error.message : 'Could not load organizer application.');
+    } finally {
+      setLoadingOrganizerApplication(false);
+    }
+  }, []);
+
+  useFocusEffect(useCallback(() => {
+    void refreshOrganizerApplication();
+  }, [refreshOrganizerApplication]));
 
   const handleEventPress = (event: Event) => {
     navigation.navigate('EventDetail', { eventId: event.id, event });
@@ -235,17 +256,30 @@ export default function ProfileScreen() {
           )}
         </View>
         <View style={styles.organizerSection}>
-          <Text style={styles.organizerTitle}>Want to list your own events or deals?</Text>
+          <Text style={styles.organizerTitle}>{organizerApplication ? 'Organizer application' : 'Want to list your own events or deals?'}</Text>
           <Text style={styles.organizerDescription}>
-            Apply to share your organization’s events and deals. Your account email is used privately for review.
+            {organizerApplication
+              ? `${organizerApplication.draft.organizationName} · ${ORGANIZER_STATUS_LABELS[organizerApplication.status]}`
+              : 'Apply to share your organization’s events and deals. Your account email is used privately for review.'}
           </Text>
-          <TouchableOpacity
-            accessibilityRole="button"
-            onPress={() => navigation.navigate('OrganizerApplication')}
-            style={styles.organizerButton}
-          >
-            <Text style={styles.organizerButtonText}>Apply to be an organizer</Text>
-          </TouchableOpacity>
+          {loadingOrganizerApplication ? <ActivityIndicator color={MAROON} /> : organizerApplicationError ? (
+            <View>
+              <Text style={styles.organizerDescription} accessibilityRole="alert">{organizerApplicationError}</Text>
+              <TouchableOpacity accessibilityRole="button" onPress={() => void refreshOrganizerApplication()}>
+                <Text style={styles.editLink}>Try again</Text>
+              </TouchableOpacity>
+            </View>
+          ) : (
+            <TouchableOpacity
+              accessibilityRole="button"
+              onPress={() => organizerApplication
+                ? navigation.navigate('OrganizerApplicationStatus', { application: organizerApplication })
+                : navigation.navigate('OrganizerApplication')}
+              style={styles.organizerButton}
+            >
+              <Text style={styles.organizerButtonText}>{organizerApplication ? 'View application status' : 'Apply to be an organizer'}</Text>
+            </TouchableOpacity>
+          )}
         </View>
       </ScrollView>
     </View>

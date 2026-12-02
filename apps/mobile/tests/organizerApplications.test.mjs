@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { EMPTY_ORGANIZER_APPLICATION, ORGANIZER_KINDS, ORGANIZER_STATUS_FIXTURES,
+import { EMPTY_ORGANIZER_APPLICATION, ORGANIZER_KINDS, ORGANIZER_STATUS_LABELS,
   validateOrganizerApplication, applicationRpcParameters } from '../src/services/organizerApplications.ts';
 const valid = () => ({ ...EMPTY_ORGANIZER_APPLICATION, organizationName: 'Community group',
   organizationType: 'informal_group', contactName: 'Fixture Person', contactRole: 'Coordinator',
@@ -32,5 +32,5 @@ test('all agreed organizer types and withdrawn status are represented', () => {
   assert.equal(ORGANIZER_KINDS.length, 7);
   for (const option of ORGANIZER_KINDS)
     assert.deepEqual(validateOrganizerApplication({ ...valid(), organizationType: option.value }), {});
-  assert.equal(ORGANIZER_STATUS_FIXTURES.withdrawn.label, 'Withdrawn');
+  assert.equal(ORGANIZER_STATUS_LABELS.withdrawn, 'Withdrawn');
 });

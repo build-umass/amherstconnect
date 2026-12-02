@@ -49,6 +49,9 @@ export interface OrganizerApplicationRecord {
   status: OrganizerApplicationStatus;
   reviewerNote: string | null;
   submittedAt: string;
+  updatedAt: string;
+  decidedAt: string | null;
+  approvedOrganizerId: string | null;
 }
 
 export const EMPTY_ORGANIZER_APPLICATION: OrganizerApplicationDraft = {
@@ -65,12 +68,12 @@ export const EMPTY_ORGANIZER_APPLICATION: OrganizerApplicationDraft = {
   termsAccepted: false,
 };
 
-export const ORGANIZER_STATUS_FIXTURES: Record<OrganizerApplicationStatus, { label: string; reviewerNote: string | null }> = {
-  withdrawn: { label: 'Withdrawn', reviewerNote: null },
-  pending: { label: 'Under review', reviewerNote: null },
-  approved: { label: 'Approved', reviewerNote: null },
-  rejected: { label: 'Needs changes', reviewerNote: 'Please add an active affiliation link for your organization.' },
-  revoked: { label: 'Access revoked', reviewerNote: 'Organizer access is no longer active. Contact the Amherst Connect team if you believe this is a mistake.' },
+export const ORGANIZER_STATUS_LABELS: Record<OrganizerApplicationStatus, string> = {
+  withdrawn: 'Withdrawn',
+  pending: 'Under review',
+  approved: 'Approved',
+  rejected: 'Needs changes',
+  revoked: 'Access revoked',
 };
 
 export function validateOrganizerApplication(draft: OrganizerApplicationDraft): OrganizerApplicationErrors {
@@ -112,34 +115,4 @@ export function validateOrganizerApplication(draft: OrganizerApplicationDraft): 
   }
   if (!draft.termsAccepted) errors.termsAccepted = 'Accept the terms to continue.';
   return errors;
-}
-
-/** Fixture-only workflow until the organizer application API/schema is available on dev. */
-export function createOrganizerApplicationFixture(
-  draft: OrganizerApplicationDraft,
-  account: { id: string; email: string },
-  submittedAt = new Date().toISOString(),
-): OrganizerApplicationRecord {
-  return {
-    id: `fixture-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-    accountId: account.id,
-    privateContactEmail: account.email,
-    draft: { ...draft, affiliationUrl: draft.affiliationUrl.trim() },
-    status: 'pending',
-    reviewerNote: null,
-    submittedAt,
-  };
-}
-
-export function organizerStatusFixture(status: OrganizerApplicationStatus): OrganizerApplicationRecord {
-  const fixture = ORGANIZER_STATUS_FIXTURES[status];
-  return {
-    id: `preview-${status}`,
-    accountId: 'preview-account',
-    privateContactEmail: '',
-    draft: { ...EMPTY_ORGANIZER_APPLICATION },
-    status,
-    reviewerNote: fixture.reviewerNote,
-    submittedAt: new Date(0).toISOString(),
-  };
 }
