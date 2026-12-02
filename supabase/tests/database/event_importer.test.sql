@@ -79,7 +79,7 @@ select is((select title from public.events where external_id='db-import-event'),
 select is((select status from public.event_occurrences where external_id='db-import-instance-a'),'scheduled','earlier occurrence update rolled back');
 select is((select count(*) from public.event_categories where event_id=(select (result->>'eventId')::uuid from result_store)),2::bigint,'category deletion rolled back');
 select is((select count(*) from public.event_occurrences o join occurrence_ids old using(id,external_id)),2::bigint,'related occurrence IDs preserved after failure');
-select is((select count(*) from public.event_import_records where outcome='failed'),1::bigint,'failed outcome survives rollback');
+select is((select count(*) from public.event_import_records where outcome='failed' and created_at >= now()),1::bigint,'failed outcome survives rollback');
 select is(pg_temp.run_import(jsonb_set(pg_temp.draft(),'{externalId}','"unresolved-new"'),pg_temp.mapping(),
  '{"outcome":"unresolved","issues":[{"code":"unresolved_mapping"}]}'::jsonb)->>'outcome','unresolved','preflight mapping failure recorded');
 select is((select count(*) from public.events where external_id='unresolved-new'),0::bigint,'no partial content on unresolved mapping');

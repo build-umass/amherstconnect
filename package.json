@@ -11,6 +11,7 @@
     "test:bookmarks:local": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test apps/mobile/tests/bookmark.local.integration.mjs",
     "test:events:local": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test apps/mobile/tests/events.local.integration.mjs",
     "test:push-devices:local": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test apps/mobile/tests/pushDevices.local.integration.mjs",
+    "test:publishing:local": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test apps/mobile/tests/publishing.local.integration.mjs",
     "import:events": "node scripts/import-events.mjs",
     "import:localist": "node scripts/import-localist.mjs",
     "test:localist:live": "node --test tests/importer/localist.live.mjs",
@@ -33,6 +34,7 @@
     "@firebase/rules-unit-testing": "5.0.2",
     "firebase": "12.12.0",
     "firebase-tools": "15.31.0",
+    "pg": "8.23.0",
     "semver": "7.8.5",
     "supabase": "2.120.0",
     "yaml": "2.9.1"

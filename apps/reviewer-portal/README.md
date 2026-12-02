@@ -11,9 +11,10 @@ contact, plus readable published events and activity. Listings shows published
 organizer events and supports individual removal with confirmation. Audit Log
 shows stored timestamps, actor profile IDs, actions and subject IDs.
 
-The merged backend does not yet supply revocation, cap adjustment, deals,
-bulk removal or config controls. The portal explains those unavailable actions.
-It never falls back to sample data when a live request fails.
+The portal does not yet use the deals, bulk removal, cap and config APIs, which
+exist now: see `docs/architecture/listing_moderation_api.md`. Revocation is
+still Task 1.3. The portal explains the unavailable actions. It never falls back
+to sample data when a live request fails.
 
 ## Run locally
 
@@ -53,17 +54,17 @@ Verified against dev at 74207b5. No database changes are included.
 | Feature | Available interface | Remaining work |
 | --- | --- | --- |
 | Organizers, private contacts and cap reads | organizers, organization_contacts, organizer_publishing_settings under existing RLS | None for displayed reads |
-| Event removal | remove_organizer_event(p_event_id) | This RPC archives a published app-created event and records event_update; it accepts no removal reason |
+| Event removal | remove_organizer_event(p_event_id) | This RPC removes a published app-created event (status `removed`, reason `Removed by a reviewer.`) and records `listing_removed`; for a reason use `reviewer_remove_listing` (see `docs/architecture/listing_moderation_api.md`) |
 | Audit reads | audit_log under reviewer RLS | Human-readable actor names need an authorized profile read model |
 | Organizer revocation | Task 1.3 branch remains unmerged | Merge and review its revoke_organizer operation before connecting it |
-| Cap changes and config | No merged mutation API | Task 2.3 operations |
-| Deals, bulk removal and hidden listing history | No merged deal/moderation read/write API | Task 2.3 operations and student-view verification |
+| Cap changes and config | reviewer_set_weekly_cap, reviewer_list_app_config, reviewer_set_app_config (Task 2.3) | Connect the portal; see `docs/architecture/listing_moderation_api.md` |
+| Deals, bulk removal and hidden listing history | reviewer_list_listings, reviewer_remove_listing, reviewer_remove_organizer_listings, reviewer_list_listing_activity (Task 2.3) | Connect the portal and verify the student view |
 
 Current event reads honor the existing client RLS: the page is a published-event
 moderation view, not an exhaustive listing-management queue. Imported Localist
 events are excluded. Removal preserves event IDs, bookmarks and organizer access.
-It changes status to archived; the UI does not claim a removal reason was saved.
-The broader deals lifecycle remains owned by its backend task.
+It changes status to removed with a standard reason; the UI does not claim a custom removal reason was saved.
+The deals lifecycle and the moderation API are in `docs/architecture/listing_moderation_api.md`.
 
 
 ## Verification

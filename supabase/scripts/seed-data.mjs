@@ -17,6 +17,8 @@ export const users = [
   { n: 4, email: 'seed.alumni@example.test', displayName: 'Casey Placeholder', role: 'user', onboarded: true },
   { n: 5, email: 'seed.resident@example.test', displayName: 'Avery Fixture', role: 'user', onboarded: true },
   { n: 6, email: 'seed.student3@example.test', displayName: 'Quinn Demo', role: 'user', onboarded: true },
+  { n: 7, email: 'seed.organizer@example.test', displayName: 'Jordan Lee', role: 'user', onboarded: true },
+  { n: 8, email: 'seed.reviewer@example.test', displayName: 'Reese Reviewer', role: 'user', onboarded: true },
 ];
 
 export const organizations = [
@@ -61,7 +63,28 @@ export const organizations = [
     description: 'Casual and rated chess for every skill level.',
     source: { type: 'campus_pulse', externalId: 'seed-pulse-org-6001', url: 'https://pulse.example.test/organization/chess' },
   },
+  // Approved app organizer for publishing. Its ID is organizer ...0099 on
+  // purpose: the New listing form's fixture organizer uses the same ID.
+  {
+    n: 99,
+    name: 'Sample Bookshop',
+    slug: 'sample-bookshop',
+    description: 'A neighborhood bookshop that hosts readings and book clubs.',
+    websiteUrl: 'https://bookshop.example.test',
+  },
 ];
+
+// Organizers approved through the application workflow. Each entry seeds what
+// approve_organizer_application creates: the organizer's approval, the
+// applicant's manager membership, the private contact email and the publishing
+// settings. `applicant` and `reviewer` are user numbers; `org` is an
+// organization number. No application row is seeded. Seed no published events
+// for these organizers: tests and demos publish them through
+// publish_organizer_event.
+export const approvedOrganizers = [{ n: 1, org: 99, applicant: 7, reviewer: 8, weeklyCap: 3 }];
+
+// Users (by number) who can review organizer applications and listings.
+export const contentReviewers = [8];
 
 const AMHERST_CAMPUS = { city: 'Amherst', region: 'MA', postalCode: '01003' };
 const AMHERST_TOWN = { city: 'Amherst', region: 'MA', postalCode: '01002' };

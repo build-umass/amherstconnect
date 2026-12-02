@@ -24,7 +24,7 @@ export function hostedTransport(url,key,fetchImpl=fetch,{signal=AbortSignal.time
  assert.ok(payload?.role==='service_role'&&payload.ref==='qcoqrutsrjfxcwhplrhi','Project-scoped server credential required');
  let recoverySignal;
  const call=async(path,{method='GET',body,recovery=false}={})=>{
-  assert.ok(/^(categories|organizations|venues|import_runs|event_import_records|localist_sync_runs|rpc\/(begin_localist_sync|finish_localist_sync|hosted_import_event_record))(\?|$)/.test(path),'Unexpected hosted operation');
+  assert.ok(/^(app_config|categories|organizations|venues|import_runs|event_import_records|localist_sync_runs|rpc\/(begin_localist_sync|finish_localist_sync|hosted_import_event_record))(\?|$)/.test(path),'Unexpected hosted operation');
   const cleanup=path==='rpc/finish_localist_sync';
   if(cleanup||recovery)recoverySignal??=AbortSignal.timeout(15000);
   const budget=(cleanup||recovery)?recoverySignal:signal;
@@ -61,6 +61,18 @@ export async function resolveHostedMappings(approved,transport,candidates=null){
   }
  }
  return result;
+}
+// Reviewers can pause the sync with app_config.localist_sync_enabled = false. A missing row or a
+// non-boolean value means enabled (same as the database's localist_sync_enabled()).
+export async function localistSyncEnabled(transport){
+ const rows=await transport('app_config?select=value&key=eq.localist_sync_enabled');
+ return rows[0]?.value!==false;
+}
+export const SYNC_DISABLED_MESSAGE='Localist sync skipped: disabled by app_config (localist_sync_enabled = false).';
+// Entry point for scheduled runs: skips quietly, without creating a run, while the switch is off.
+export async function runHostedSyncUnlessDisabled(options){
+ if(!await localistSyncEnabled(options.transport))return{status:'skipped',reason:'sync disabled by app_config',message:SYNC_DISABLED_MESSAGE};
+ return runHostedSync(options);
 }
 export async function freshness(transport){
  const rows=await transport('localist_sync_runs?status=eq.completed&order=finished_at.desc&limit=1');return rows[0]?.finished_at??null;
