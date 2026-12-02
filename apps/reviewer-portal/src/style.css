@@ -68,6 +68,7 @@ a { color: var(--accent); }
 .actions, .filters { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; }
 .filters { margin-bottom: .85rem; }
 .table-wrap { overflow: auto; }
+.application-table { margin-top: 16px; }
 table { width: 100%; border-collapse: collapse; text-align: left; font-size: .9rem; }
 th, td { padding: .68rem .75rem; border-bottom: 1px solid var(--line); vertical-align: top; }
 th { color: var(--muted); background: #faf7f4; font-size: .82rem; }

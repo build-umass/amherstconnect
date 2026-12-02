@@ -1,3 +1,4 @@
+import { headerTitleStyle, headerBackTitleStyle } from '../constants/typography';
 import React, { useEffect } from 'react';
 import { useNavigation } from '@react-navigation/native';
 import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
@@ -42,7 +43,7 @@ export default function HomeStack() {
   }, [navigation, user?.id]);
 
   return (
-    <Stack.Navigator>
+    <Stack.Navigator screenOptions={{ headerTitleStyle, headerBackTitleStyle }}>
       <Stack.Screen
         name="HomeScreen"
         component={HomeScreen}

@@ -1,7 +1,15 @@
 import { type NavigatorScreenParams } from '@react-navigation/native';
 import type { EventDetailParams, MapHighlight } from '../services/eventDetailsView';
+import type { OrganizerApplicationDraft, OrganizerApplicationRecord } from '../services/organizerApplications';
 
-export type AuthStackParamList = {
+export type OrganizerFlowParamList = {
+  OrganizerApplication: { application?: OrganizerApplicationRecord } | undefined;
+  OrganizerApplicationStatus: {
+    application: OrganizerApplicationRecord;
+  };
+};
+
+export type AuthStackParamList = OrganizerFlowParamList & {
   Welcome: undefined;
   RoleSelection: undefined;
   SignUp: undefined;
@@ -26,14 +34,22 @@ export type MapStackParamList = {
   EventDetail: EventDetailParams;
 };
 
+/** Organizer tab. */
+export type OrganizerStackParamList = {
+  OrganizerHome: undefined;
+  NewListing: { organizerId: string };
+};
+
 export type MainTabParamList = {
   Home: NavigatorScreenParams<HomeStackParamList>;
   Map: NavigatorScreenParams<MapStackParamList>;
   Deals: undefined;
+  /** Only in dev builds for now; see ORGANIZER_TAB_ENABLED. */
+  Organizer: NavigatorScreenParams<OrganizerStackParamList>;
   Profile: undefined;
 };
 
-export type ProfileStackParamList = {
+export type ProfileStackParamList = OrganizerFlowParamList & {
   ProfileHome: undefined;
   Settings: undefined;
   EditInterests: undefined;

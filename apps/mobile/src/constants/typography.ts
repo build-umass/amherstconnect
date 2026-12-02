@@ -5,15 +5,6 @@ export const fonts = {
   extrabold: 'OpenSans_800ExtraBold',
 } as const;
 
-export const typography = {
-  title: { fontFamily: fonts.extrabold, fontSize: 24 },
-  heading: { fontFamily: fonts.bold, fontSize: 20 },
-  body: { fontFamily: fonts.regular, fontSize: 15 },
-  caption: { fontFamily: fonts.regular, fontSize: 12 },
-} as const;
-
-export const textStyles = typography;
-
 export const fontSizes = {
   s10: 10,
   s11: 11,
@@ -34,3 +25,17 @@ export const fontSizes = {
   s36: 36,
   s44: 44,
 } as const;
+
+export const typography = {
+  title: { fontFamily: fonts.extrabold, fontSize: fontSizes.s24 },
+  heading: { fontFamily: fonts.bold, fontSize: fontSizes.s20 },
+  body: { fontFamily: fonts.regular, fontSize: fontSizes.s15 },
+  caption: { fontFamily: fonts.regular, fontSize: fontSizes.s12 },
+} as const;
+
+export const textStyles = typography;
+
+/** Shared options so navigation headers and tab labels use Open Sans. */
+export const headerTitleStyle = { fontFamily: fonts.semibold, fontSize: fontSizes.s17 } as const;
+export const headerBackTitleStyle = { fontFamily: fonts.regular, fontSize: fontSizes.s16 } as const;
+export const tabBarLabelStyle = { fontFamily: fonts.semibold, fontSize: fontSizes.s11 } as const;

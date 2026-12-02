@@ -64,17 +64,21 @@ export default function EventCard({ event, onPress }: EventCardProps) {
           {event.title}
         </Text>
 
-        <View style={styles.metaRow}>
-          <Lucide name="calendar" size={13} color="#666" />
-          <Text style={styles.meta}>{event.date}</Text>
-          <Text style={styles.meta}>·</Text>
-          <Lucide name="clock" size={13} color="#666" />
-          <Text style={styles.meta}>{event.time}</Text>
+        <View style={[styles.metaRow, styles.wrap]}>
+          <View style={styles.metaRow}>
+            <Lucide name="calendar" size={13} color="#666" />
+            <Text style={styles.meta}>{event.date}</Text>
+          </View>
+          <View style={styles.metaRow}>
+            <Text style={styles.meta}>·</Text>
+            <Lucide name="clock" size={13} color="#666" />
+            <Text style={styles.meta}>{event.time}</Text>
+          </View>
         </View>
 
         <View style={styles.metaRow}>
           <Lucide name="map-pin" size={13} color="#666" />
-          <Text style={styles.meta}>{event.location}</Text>
+          <Text style={[styles.meta, styles.location]} numberOfLines={1}>{event.location}</Text>
         </View>
       </View>
     </TouchableOpacity>
@@ -124,6 +128,12 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
+  },
+  wrap: {
+    flexWrap: 'wrap',
+  },
+  location: {
+    flexShrink: 1,
   },
   meta: {
     fontSize: fontSizes.s12,

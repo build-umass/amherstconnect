@@ -180,7 +180,7 @@ const styles = StyleSheet.create({
   chevron: {
     fontSize: fontSizes.s22,
     color: '#ccc',
-    fontWeight: '300',
+    fontFamily: fonts.regular,
   },
   divider: {
     height: 1,

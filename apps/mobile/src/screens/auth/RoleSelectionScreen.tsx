@@ -16,10 +16,8 @@ import { INTERESTS_ENABLED } from '../../constants/features';
 type Nav = NativeStackNavigationProp<AuthStackParamList, 'RoleSelection'>;
 
 const ROLES: { value: UserRole; label: string; description: string }[] = [
-  { value: 'student', label: 'Student', description: 'Currently enrolled at UMass Amherst' },
-  { value: 'faculty_staff', label: 'Faculty / Staff', description: 'UMass Amherst faculty or staff member' },
-  { value: 'alumni', label: 'Alumni', description: 'UMass Amherst graduate' },
-  { value: 'local_resident', label: 'Local Resident', description: 'Amherst area community member' },
+  { value: 'user', label: 'User', description: 'Find events and opportunities around Amherst.' },
+  { value: 'organizer', label: 'Organizer', description: 'Create an account and apply to share events and deals.' },
 ];
 
 export default function RoleSelectionScreen() {
@@ -30,106 +28,51 @@ export default function RoleSelectionScreen() {
   const handleContinue = () => {
     if (!selected) return;
     setOnboardingRole(selected);
-    // Already authenticated (e.g. app restart mid-onboarding) → skip SignUp
-    // and finish onboarding (interests, while enabled). Otherwise this is part
-    // of the email sign-up flow.
     if (!user) navigation.navigate('SignUp');
     else navigation.navigate(INTERESTS_ENABLED ? 'InterestSelection' : 'FinishOnboarding');
   };
 
   return (
     <View style={styles.container}>
-      <Text style={styles.heading}>What best describes you?</Text>
-      <Text style={styles.subheading}>This helps us personalize your experience</Text>
-
+      <Text style={styles.heading}>Choose your account type</Text>
+      <Text style={styles.subheading}>You can apply to become an organizer now or later from your Profile.</Text>
       <View style={styles.roles}>
         {ROLES.map((role) => (
           <TouchableOpacity
             key={role.value}
             style={[styles.card, selected === role.value && styles.cardSelected]}
             onPress={() => setSelected(role.value)}
+            accessibilityRole="radio"
+            accessibilityState={{ selected: selected === role.value }}
           >
-            <Text style={[styles.cardLabel, selected === role.value && styles.cardLabelSelected]}>
-              {role.label}
-            </Text>
-            <Text style={[styles.cardDesc, selected === role.value && styles.cardDescSelected]}>
-              {role.description}
-            </Text>
+            <Text style={[styles.cardLabel, selected === role.value && styles.cardLabelSelected]}>{role.label}</Text>
+            <Text style={[styles.cardDesc, selected === role.value && styles.cardDescSelected]}>{role.description}</Text>
           </TouchableOpacity>
         ))}
       </View>
-
       <TouchableOpacity
         style={[styles.continueButton, !selected && styles.continueButtonDisabled]}
         onPress={handleContinue}
         disabled={!selected}
       >
-        <Text style={styles.continueButtonText}>Continue</Text>
+        <Text style={styles.continueButtonText}>Continue to sign up</Text>
       </TouchableOpacity>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: '#fff',
-    paddingHorizontal: 24,
-    paddingTop: 60,
-  },
-  heading: {
-    fontSize: fontSizes.s24,
-    fontFamily: fonts.bold,
-    color: '#1a1a1a',
-    marginBottom: 8,
-  },
-  subheading: {
-    fontSize: fontSizes.s15,
-    color: '#666',
-    marginBottom: 32,
-  },
-  roles: {
-    gap: 12,
-  },
-  card: {
-    borderWidth: 2,
-    borderColor: '#e0e0e0',
-    borderRadius: 12,
-    padding: 16,
-  },
-  cardSelected: {
-    borderColor: '#881c1c',
-    backgroundColor: '#fdf2f2',
-  },
-  cardLabel: {
-    fontSize: fontSizes.s17,
-    fontFamily: fonts.semibold,
-    color: '#1a1a1a',
-    marginBottom: 4,
-  },
-  cardLabelSelected: {
-    color: '#881c1c',
-  },
-  cardDesc: {
-    fontSize: fontSizes.s13,
-    color: '#888',
-  },
-  cardDescSelected: {
-    color: '#a94442',
-  },
-  continueButton: {
-    backgroundColor: '#881c1c',
-    borderRadius: 12,
-    paddingVertical: 16,
-    alignItems: 'center',
-    marginTop: 32,
-  },
-  continueButtonDisabled: {
-    opacity: 0.4,
-  },
-  continueButtonText: {
-    color: '#fff',
-    fontSize: fontSizes.s18,
-    fontFamily: fonts.semibold,
-  },
+  container: { flex: 1, backgroundColor: '#fff', paddingHorizontal: 24, paddingTop: 60 },
+  heading: { fontSize: fontSizes.s24, fontFamily: fonts.bold, color: '#1a1a1a', marginBottom: 8 },
+  subheading: { fontSize: fontSizes.s15, color: '#666', lineHeight: 22, marginBottom: 28 },
+  roles: { gap: 12 },
+  card: { borderWidth: 2, borderColor: '#e0e0e0', borderRadius: 12, padding: 16 },
+  cardSelected: { borderColor: '#881c1c', backgroundColor: '#fdf2f2' },
+  cardLabel: { fontSize: fontSizes.s16, fontFamily: fonts.semibold, color: '#1a1a1a', marginBottom: 4 },
+  cardLabelSelected: { color: '#881c1c' },
+  cardDesc: { fontSize: fontSizes.s14, color: '#666', lineHeight: 20 },
+  cardDescSelected: { color: '#4c1717' },
+  continueButton: { backgroundColor: '#881c1c', borderRadius: 12, paddingVertical: 16, alignItems: 'center', marginTop: 28 },
+  continueButtonDisabled: { opacity: 0.45 },
+  continueButtonText: { color: '#fff', fontSize: fontSizes.s16, fontFamily: fonts.semibold },
 });
