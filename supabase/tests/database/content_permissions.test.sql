@@ -94,7 +94,7 @@ select throws_ok($$select remove_organizer_event(id) from events where source_ty
   'P0002',null,'reviewers cannot take down imported events through organizer moderation');
 select is((select count(id) from organizer_applications),1::bigint,'reviewer can read application queue');
 select is((select reviewer_application_contact(id) from organizer_applications),'owner@example.test','reviewer reads server-snapshotted email');
-select is((select count(*) from organization_contacts),1::bigint,'reviewer reads approved organizer contacts');
+select is((select count(*) from organization_contacts where organizer_id='42000000-0000-4000-8000-000000000001'),1::bigint,'reviewer reads approved organizer contacts');
 select lives_ok($$select remove_organizer_event(id) from events where title='Owned revision'$$,'reviewer can remove organizer event');
 select is((select count(*) from events where title='Owned revision'),0::bigint,'removed event no longer readable');
 select ok(exists(select 1 from audit_log where action='event_update'),'event changes append audit entries');

@@ -288,6 +288,24 @@ export function isHttpsUrl(text: string): boolean {
   );
 }
 
+/**
+ * The link as the server wants it: the standard URL parser's href. International
+ * domain names become punycode (xn--...), the host is lowercased and a bare host
+ * gets a trailing slash. The server accepts ASCII hosts only, so a link must go
+ * through this before it is sent. Returns null if the link isn't valid or the
+ * normalized form is over the 2,048 character limit.
+ */
+export function normalizeHttpsUrl(text: string): string | null {
+  if (!isHttpsUrl(text)) return null;
+  let href: string;
+  try {
+    href = new URL(text).href;
+  } catch {
+    return null;
+  }
+  return href.length > URL_MAX ? null : href;
+}
+
 export type ListingSubmission =
   | { type: 'event'; input: PublishEventInput }
   | { type: 'deal'; input: PublishDealInput };
@@ -318,8 +336,9 @@ export function prepareListing(
     errors.description = 'Keep the description to 1,000 characters or fewer.';
   }
 
-  const url = draft.listingUrl.trim();
-  if (url && !isHttpsUrl(url)) errors.listingUrl = 'Use a full link that starts with https://';
+  const trimmedUrl = draft.listingUrl.trim();
+  const url = trimmedUrl ? normalizeHttpsUrl(trimmedUrl) : null;
+  if (trimmedUrl && !url) errors.listingUrl = 'Use a full link that starts with https://';
 
   const address = draft.locationText.trim();
   let location: ListingLocation | null = null;
