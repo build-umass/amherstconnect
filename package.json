@@ -26,8 +26,9 @@
     "supabase:stop": "supabase stop",
     "supabase:verify": "node scripts/verify-supabase.mjs",
     "test": "npm run test:expo-tooling && npm run test:event-contract && npm run test:importer && npm run test:notifications && npm run test:firestore && npm --prefix server test",
-    "verify": "npm run test:expo-tooling && npm run test:event-contract && npm run test:importer && npm run test:notifications && npm run test:firestore && npm --prefix apps/mobile run verify && npm --prefix server run verify && node --test tests/localist.fixtures.test.mjs",
-    "test:expo-tooling": "node --test tests/expo/*.test.mjs"
+    "verify": "npm run test:supabase-deploy && npm run test:expo-tooling && npm run test:event-contract && npm run test:importer && npm run test:notifications && npm run test:firestore && npm --prefix apps/mobile run verify && npm --prefix server run verify && node --test tests/localist.fixtures.test.mjs",
+    "test:expo-tooling": "node --test tests/expo/*.test.mjs",
+    "test:supabase-deploy": "node --test tests/deployment/*.test.mjs"
   },
   "devDependencies": {
     "@firebase/rules-unit-testing": "5.0.2",

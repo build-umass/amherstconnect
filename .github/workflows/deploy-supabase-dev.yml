@@ -1,0 +1,64 @@
+name: Deploy Supabase dev migrations
+
+on:
+  push:
+    branches: [dev]
+    paths:
+      - supabase/migrations/**
+      - scripts/deploy-supabase.mjs
+      - scripts/deployment/**
+      - .github/workflows/deploy-supabase-dev.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: supabase-migrations-amherst-connect-dev
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    if: github.repository == 'build-umass/amherstconnect' && github.ref == 'refs/heads/dev'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      sha: ${{ steps.candidate.outputs.sha }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: 24
+      - name: Show the dev commit awaiting approval
+        id: candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/deploy-supabase.mjs candidate
+
+  deploy:
+    needs: prepare
+    environment: amherst-connect-dev-migrations
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: Check history, apply the approved candidate and verify
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED_DEV_SHA: ${{ needs.prepare.outputs.sha }}
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+        run: node scripts/deploy-supabase.mjs apply

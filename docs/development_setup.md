@@ -347,6 +347,19 @@ that stack's original runtime instead of deleting the stack to switch runtimes.
 Generated Supabase state is ignored by `supabase/.gitignore` and must not be
 committed.
 
+## Deploying database changes
+
+Hosted dev migrations deploy from merged `dev` commits through the **Deploy
+Supabase dev migrations** GitHub Action. A reviewer must approve the protected
+`amherst-connect-dev-migrations` environment before anything is applied.
+
+Before approving, wait for CI, review the pending SQL, and verify a backup is
+available. Never reset or seed hosted dev. After deployment, confirm migration
+history matches and test Home against hosted Supabase.
+
+See [deployment setup and recovery](supabase_deployments.md) for required secrets,
+approval configuration, failure handling and AC-141's remaining acceptance checks.
+
 ## Currently verified behavior
 
 - Android development build installation and Metro connectivity
