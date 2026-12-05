@@ -1,7 +1,8 @@
+import { Text } from '../components/AppText';
+import { fonts, fontSizes } from '../constants/typography';
 import React, { useEffect, useState } from 'react';
 import {
   View,
-  Text,
   StyleSheet,
   FlatList,
   TouchableOpacity,
@@ -206,14 +207,14 @@ const styles = StyleSheet.create({
     paddingBottom: 10,
   },
   greeting: {
-    fontSize: 13,
+    fontSize: fontSizes.s13,
     color: '#888',
-    fontWeight: '400',
+    fontFamily: fonts.regular,
     marginBottom: 2,
   },
   appTitle: {
-    fontSize: 26,
-    fontWeight: '800',
+    fontSize: fontSizes.s26,
+    fontFamily: fonts.extrabold,
     color: '#1A1A1A',
   },
   appTitleAccent: {
@@ -238,7 +239,7 @@ const styles = StyleSheet.create({
     shadowRadius: 2,
   },
   iconBtnText: {
-    fontSize: 17,
+    fontSize: fontSizes.s17,
   },
   avatar: {
     width: 38,
@@ -250,8 +251,8 @@ const styles = StyleSheet.create({
   },
   avatarText: {
     color: '#fff',
-    fontSize: 16,
-    fontWeight: '700',
+    fontSize: fontSizes.s16,
+    fontFamily: fonts.bold,
   },
 
   // Section headers
@@ -266,14 +267,14 @@ const styles = StyleSheet.create({
     marginTop: 20,
   },
   sectionTitle: {
-    fontSize: 17,
-    fontWeight: '800',
+    fontSize: fontSizes.s17,
+    fontFamily: fonts.extrabold,
     color: '#1A1A1A',
   },
   seeAll: {
-    fontSize: 13,
+    fontSize: fontSizes.s13,
     color: '#8B1A1A',
-    fontWeight: '600',
+    fontFamily: fonts.semibold,
   },
 
   // Empty, error and load-more states
@@ -283,11 +284,11 @@ const styles = StyleSheet.create({
     paddingHorizontal: 32,
   },
   emptyText: {
-    fontSize: 15,
+    fontSize: fontSizes.s15,
     color: '#aaa',
   },
   errorDetail: {
-    fontSize: 13,
+    fontSize: fontSizes.s13,
     color: '#888',
     textAlign: 'center',
     marginTop: 6,
@@ -301,7 +302,7 @@ const styles = StyleSheet.create({
   },
   retryBtnText: {
     color: '#fff',
-    fontWeight: '600',
+    fontFamily: fonts.semibold,
   },
   footerState: {
     alignItems: 'center',
@@ -318,6 +319,6 @@ const styles = StyleSheet.create({
   },
   loadMoreText: {
     color: '#881c1c',
-    fontWeight: '600',
+    fontFamily: fonts.semibold,
   },
 });

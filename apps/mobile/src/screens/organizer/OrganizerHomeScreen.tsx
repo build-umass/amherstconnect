@@ -1,5 +1,7 @@
+import { fonts, fontSizes } from '../../constants/typography';
 import React, { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Text } from '../../components/AppText';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { OrganizerStackParamList } from '../../types/navigation';
@@ -66,15 +68,15 @@ export default function OrganizerHomeScreen() {
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: C.background },
   content: { padding: 16, gap: 12 },
-  title: { fontSize: 24, fontWeight: '700', color: C.text },
+  title: { fontSize: fontSizes.s24, fontFamily: fonts.bold, color: C.text },
   card: { backgroundColor: C.surface, borderRadius: 10, borderWidth: 1, borderColor: C.border, padding: 16, gap: 10 },
-  cardTitle: { fontSize: 16, fontWeight: '600', color: C.text },
-  body: { fontSize: 14, color: C.muted, lineHeight: 20 },
+  cardTitle: { fontSize: fontSizes.s16, fontFamily: fonts.semibold, color: C.text },
+  body: { fontSize: fontSizes.s14, color: C.muted, lineHeight: 20 },
   primary: { backgroundColor: C.maroon, borderRadius: 8, paddingVertical: 12, alignItems: 'center' },
-  primaryText: { color: '#fff', fontSize: 16, fontWeight: '600' },
+  primaryText: { color: '#fff', fontSize: fontSizes.s16, fontFamily: fonts.semibold },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   chip: { borderWidth: 1, borderColor: C.border, borderRadius: 14, paddingHorizontal: 10, paddingVertical: 5 },
   chipSelected: { backgroundColor: C.maroonTint, borderColor: C.maroon },
-  chipText: { fontSize: 13, color: C.text },
-  chipTextSelected: { color: C.maroon, fontWeight: '600' },
+  chipText: { fontSize: fontSizes.s13, color: C.text },
+  chipTextSelected: { color: C.maroon, fontFamily: fonts.semibold },
 });

@@ -1,8 +1,9 @@
+import { TextInput } from './AppText';
+import { fonts, fontSizes } from '../constants/typography';
 
 import React, { useEffect, useRef, useState } from 'react';
 import {
   View,
-  TextInput,
   StyleSheet,
   TouchableOpacity,
 } from 'react-native';
@@ -87,7 +88,7 @@ const styles = StyleSheet.create({
   },
   input: {
     flex: 1,
-    fontSize: 14,
+    fontSize: fontSizes.s14,
     color: '#1A1A1A',
   },
 });

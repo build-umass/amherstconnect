@@ -1,8 +1,9 @@
+import { Text } from './AppText';
+import { fonts, fontSizes } from '../constants/typography';
 import React, { useState } from 'react';
 import {
   Modal,
   View,
-  Text,
   TouchableOpacity,
   StyleSheet,
 } from 'react-native';
@@ -120,15 +121,15 @@ const styles = StyleSheet.create({
     marginBottom: 20,
   },
   title: {
-    fontSize: 20,
-    fontWeight: '700',
+    fontSize: fontSizes.s20,
+    fontFamily: fonts.bold,
     color: '#1A1A1A',
   },
   closeButton: {
     padding: 8,
   },
   closeIcon: {
-    fontSize: 20,
+    fontSize: fontSizes.s20,
     color: '#888',
   },
   businessInfo: {
@@ -136,19 +137,19 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   businessName: {
-    fontSize: 18,
-    fontWeight: '700',
+    fontSize: fontSizes.s18,
+    fontFamily: fonts.bold,
     color: '#1A1A1A',
     marginBottom: 4,
   },
   offerTitle: {
-    fontSize: 15,
+    fontSize: fontSizes.s15,
     color: '#555',
     marginBottom: 12,
     textAlign: 'center',
   },
   expiryDate: {
-    fontSize: 13,
+    fontSize: fontSizes.s13,
     color: '#666',
     marginBottom: 12,
     textAlign: 'center',
@@ -162,8 +163,8 @@ const styles = StyleSheet.create({
   },
   categoryText: {
     color: '#fff',
-    fontSize: 11,
-    fontWeight: '800',
+    fontSize: fontSizes.s11,
+    fontFamily: fonts.extrabold,
   },
   codeContainer: {
     backgroundColor: '#F5F5F5',
@@ -172,13 +173,13 @@ const styles = StyleSheet.create({
     marginBottom: 20,
   },
   codeLabel: {
-    fontSize: 13,
+    fontSize: fontSizes.s13,
     color: '#888',
     marginBottom: 8,
   },
   discountCode: {
-    fontSize: 32,
-    fontWeight: '800',
+    fontSize: fontSizes.s32,
+    fontFamily: fonts.extrabold,
     color: '#8B1A1A',
     textAlign: 'center',
     marginBottom: 16,
@@ -191,20 +192,20 @@ const styles = StyleSheet.create({
   },
   copyButtonText: {
     color: '#fff',
-    fontSize: 15,
-    fontWeight: '700',
+    fontSize: fontSizes.s15,
+    fontFamily: fonts.bold,
   },
   instructions: {
     marginTop: 8,
   },
   instructionsTitle: {
-    fontSize: 16,
-    fontWeight: '700',
+    fontSize: fontSizes.s16,
+    fontFamily: fonts.bold,
     color: '#1A1A1A',
     marginBottom: 8,
   },
   instructionsText: {
-    fontSize: 14,
+    fontSize: fontSizes.s14,
     color: '#555',
     lineHeight: 20,
     marginBottom: 4,

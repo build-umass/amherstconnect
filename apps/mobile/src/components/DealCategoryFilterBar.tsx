@@ -1,5 +1,11 @@
+import { Text } from './AppText';
+import { fonts, fontSizes } from '../constants/typography';
 import React from 'react';
-import { ScrollView, TouchableOpacity, Text, StyleSheet } from 'react-native';
+import {
+  ScrollView,
+  TouchableOpacity,
+  StyleSheet,
+} from 'react-native';
 import { DealCategory } from '../types/deal';
  
 const CATEGORIES: Array<'All' | DealCategory> = [
@@ -70,13 +76,13 @@ const styles = StyleSheet.create({
     borderColor: '#8B1A1A',
   },
   chipText: {
-    fontSize: 14,
-    fontWeight: '500',
+    fontSize: fontSizes.s14,
+    fontFamily: fonts.semibold,
     color: '#444',
   },
   chipTextActive: {
     color: '#fff',
-    fontWeight: '700',
+    fontFamily: fonts.bold,
   },
 });
  

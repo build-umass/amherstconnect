@@ -1,5 +1,11 @@
+import { Text } from '../AppText';
+import { fonts, fontSizes } from '../../constants/typography';
 import React from 'react';
-import { View, Text, ScrollView, StyleSheet } from 'react-native';
+import {
+  View,
+  ScrollView,
+  StyleSheet,
+} from 'react-native';
 import EventCard from '../EventCard';
 import type { Event } from '../../types/event';
 
@@ -75,10 +81,10 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
     marginBottom: 14,
   },
-  title:       { fontSize: 16, fontWeight: '800', color: '#1A1A1A' },
-  sub:         { fontSize: 11, color: '#999', marginTop: 3 },
-  seeAll:      { fontSize: 12, color: MAROON, fontWeight: '600' },
+  title:       { fontSize: fontSizes.s16, fontFamily: fonts.extrabold, color: '#1A1A1A' },
+  sub:         { fontSize: fontSizes.s11, color: '#999', marginTop: 3 },
+  seeAll:      { fontSize: fontSizes.s12, color: MAROON, fontFamily: fonts.semibold },
   scroll:      { paddingHorizontal: 20, gap: 12 },
   cardWrapper: { width: 220 },
-  walkLabel:   { fontSize: 11, color: MAROON, fontWeight: '600', paddingHorizontal: 14, marginTop: 4 },
+  walkLabel:   { fontSize: fontSizes.s11, color: MAROON, fontFamily: fonts.semibold, paddingHorizontal: 14, marginTop: 4 },
 });

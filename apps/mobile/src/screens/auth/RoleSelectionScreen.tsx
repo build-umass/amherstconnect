@@ -1,5 +1,11 @@
+import { Text } from '../../components/AppText';
+import { fonts, fontSizes } from '../../constants/typography';
 import React, { useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
+import {
+  View,
+  StyleSheet,
+  TouchableOpacity,
+} from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { AuthStackParamList } from '../../types/navigation';
@@ -57,16 +63,16 @@ export default function RoleSelectionScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#fff', paddingHorizontal: 24, paddingTop: 60 },
-  heading: { fontSize: 24, fontWeight: '700', color: '#1a1a1a', marginBottom: 8 },
-  subheading: { fontSize: 15, color: '#666', lineHeight: 22, marginBottom: 28 },
+  heading: { fontSize: fontSizes.s24, fontFamily: fonts.bold, color: '#1a1a1a', marginBottom: 8 },
+  subheading: { fontSize: fontSizes.s15, color: '#666', lineHeight: 22, marginBottom: 28 },
   roles: { gap: 12 },
   card: { borderWidth: 2, borderColor: '#e0e0e0', borderRadius: 12, padding: 16 },
   cardSelected: { borderColor: '#881c1c', backgroundColor: '#fdf2f2' },
-  cardLabel: { fontSize: 16, fontWeight: '600', color: '#1a1a1a', marginBottom: 4 },
+  cardLabel: { fontSize: fontSizes.s16, fontFamily: fonts.semibold, color: '#1a1a1a', marginBottom: 4 },
   cardLabelSelected: { color: '#881c1c' },
-  cardDesc: { fontSize: 14, color: '#666', lineHeight: 20 },
+  cardDesc: { fontSize: fontSizes.s14, color: '#666', lineHeight: 20 },
   cardDescSelected: { color: '#4c1717' },
   continueButton: { backgroundColor: '#881c1c', borderRadius: 12, paddingVertical: 16, alignItems: 'center', marginTop: 28 },
   continueButtonDisabled: { opacity: 0.45 },
-  continueButtonText: { color: '#fff', fontSize: 16, fontWeight: '600' },
+  continueButtonText: { color: '#fff', fontSize: fontSizes.s16, fontFamily: fonts.semibold },
 });

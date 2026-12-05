@@ -1,5 +1,12 @@
+import { Text } from '../../components/AppText';
+import { fonts, fontSizes } from '../../constants/typography';
 import React, { useCallback, useState } from 'react';
-import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
+import {
+  FlatList,
+  Pressable,
+  StyleSheet,
+  View,
+} from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { HomeStackParamList } from '../../types/navigation';
@@ -45,5 +52,5 @@ export default function NotificationInboxScreen({ navigation }: NativeStackScree
 
 const styles = StyleSheet.create({
   message: { padding: 16 },
-  unread: { fontWeight: 'bold' },
+  unread: { fontFamily: fonts.bold },
 });

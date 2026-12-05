@@ -1,3 +1,4 @@
+import { fontSizes } from '../../constants/typography';
 import { StyleSheet } from 'react-native';
 
 export const LISTING_COLORS = {
@@ -24,7 +25,7 @@ export const formStyles = StyleSheet.create({
     borderRadius: 8,
     paddingHorizontal: 12,
     paddingVertical: 10,
-    fontSize: 15,
+    fontSize: fontSizes.s15,
     color: C.text,
   },
   inputMultiline: {
@@ -35,11 +36,11 @@ export const formStyles = StyleSheet.create({
     borderColor: C.error,
   },
   pressableText: {
-    fontSize: 15,
+    fontSize: fontSizes.s15,
     color: C.text,
   },
   placeholderText: {
-    fontSize: 15,
+    fontSize: fontSizes.s15,
     color: C.muted,
   },
 });

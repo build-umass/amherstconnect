@@ -1,5 +1,11 @@
+import { Text } from '../AppText';
+import { fonts, fontSizes } from '../../constants/typography';
 import React from 'react';
-import { ScrollView, TouchableOpacity, Text, StyleSheet } from 'react-native';
+import {
+  ScrollView,
+  TouchableOpacity,
+  StyleSheet,
+} from 'react-native';
 
 export const TIME_FILTERS = ['Now', 'Today', 'This Week', 'Campus'] as const;
 export type TimeFilter = typeof TIME_FILTERS[number];
@@ -54,12 +60,12 @@ const styles = StyleSheet.create({
     borderColor: MAROON,
   },
   chipText: {
-    fontSize: 13,
-    fontWeight: '500',
+    fontSize: fontSizes.s13,
+    fontFamily: fonts.semibold,
     color: '#333',
   },
   chipTextActive: {
     color: '#fff',
-    fontWeight: '700',
+    fontFamily: fonts.bold,
   },
 });

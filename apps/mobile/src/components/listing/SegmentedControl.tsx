@@ -1,5 +1,7 @@
+import { fonts, fontSizes } from '../../constants/typography';
 import React from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
+import { Text } from '../AppText';
 import { LISTING_COLORS as C } from './formStyles';
 
 interface Props<T extends string> {
@@ -40,6 +42,6 @@ const styles = StyleSheet.create({
   },
   segment: { flex: 1, paddingVertical: 10, alignItems: 'center' },
   selected: { backgroundColor: C.maroonTint },
-  text: { fontSize: 15, color: C.muted },
-  selectedText: { color: C.maroon, fontWeight: '600' },
+  text: { fontSize: fontSizes.s15, color: C.muted },
+  selectedText: { color: C.maroon, fontFamily: fonts.semibold },
 });

@@ -1,7 +1,8 @@
+import { Text } from '../../components/AppText';
+import { fonts, fontSizes } from '../../constants/typography';
 import React, { useState, useEffect } from 'react';
 import {
   View,
-  Text,
   StyleSheet,
   TouchableOpacity,
   Switch,
@@ -148,8 +149,8 @@ const styles = StyleSheet.create({
     paddingTop: 16,
   },
   sectionLabel: {
-    fontSize: 12,
-    fontWeight: '600',
+    fontSize: fontSizes.s12,
+    fontFamily: fonts.semibold,
     color: '#999',
     letterSpacing: 0.8,
     marginBottom: 8,
@@ -169,17 +170,17 @@ const styles = StyleSheet.create({
     paddingVertical: 14,
   },
   rowLabel: {
-    fontSize: 15,
+    fontSize: fontSizes.s15,
     color: '#1A1A1A',
   },
   rowValue: {
-    fontSize: 15,
+    fontSize: fontSizes.s15,
     color: '#888',
   },
   chevron: {
-    fontSize: 22,
+    fontSize: fontSizes.s22,
     color: '#ccc',
-    fontWeight: '300',
+    fontFamily: fonts.regular,
   },
   divider: {
     height: 1,
@@ -195,13 +196,13 @@ const styles = StyleSheet.create({
   },
   logoutText: {
     color: '#e53e3e',
-    fontSize: 16,
-    fontWeight: '600',
+    fontSize: fontSizes.s16,
+    fontFamily: fonts.semibold,
   },
   version: {
     textAlign: 'center',
     color: '#bbb',
-    fontSize: 12,
+    fontSize: fontSizes.s12,
     marginTop: 24,
   },
 });

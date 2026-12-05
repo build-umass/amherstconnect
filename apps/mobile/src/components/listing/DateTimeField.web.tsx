@@ -1,3 +1,4 @@
+import { fontSizes } from '../../constants/typography';
 import React from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { Lucide } from '@react-native-vector-icons/lucide';
@@ -16,7 +17,7 @@ const inputStyle = (hasError?: boolean): React.CSSProperties => ({
   border: `1px solid ${hasError ? C.error : C.border}`,
   borderRadius: 8,
   padding: '10px 12px',
-  fontSize: 15,
+  fontSize: fontSizes.s15,
   fontFamily: 'inherit',
   color: C.text,
 });

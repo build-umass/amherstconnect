@@ -1,5 +1,7 @@
+import { fonts, fontSizes } from '../../constants/typography';
 import React, { useCallback, useState } from 'react';
-import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Alert, ScrollView, StyleSheet, TouchableOpacity, View } from 'react-native';
+import { Text } from '../../components/AppText';
 import { useFocusEffect, useNavigation, useRoute } from '@react-navigation/native';
 import type { RouteProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
@@ -129,21 +131,21 @@ export default function OrganizerApplicationStatusScreen() {
 const styles = StyleSheet.create({
   container: { backgroundColor: '#fff', flexGrow: 1, padding: 24 },
   card: { backgroundColor: '#fff', borderColor: '#e5e5e5', borderRadius: 16, borderWidth: 1, padding: 20 },
-  eyebrow: { color: '#881c1c', fontSize: 12, fontWeight: '700', letterSpacing: 1, marginBottom: 10 },
-  heading: { color: '#1a1a1a', fontSize: 25, fontWeight: '700', marginBottom: 6 },
-  organization: { color: '#444', fontSize: 16, fontWeight: '600', marginBottom: 8 },
-  submitted: { color: '#777', fontSize: 13, marginBottom: 14 },
-  body: { color: '#555', fontSize: 15, lineHeight: 23 },
+  eyebrow: { color: '#881c1c', fontSize: fontSizes.s12, fontFamily: fonts.bold, letterSpacing: 1, marginBottom: 10 },
+  heading: { color: '#1a1a1a', fontSize: fontSizes.s24, fontFamily: fonts.bold, marginBottom: 6 },
+  organization: { color: '#444', fontSize: fontSizes.s16, fontFamily: fonts.semibold, marginBottom: 8 },
+  submitted: { color: '#777', fontSize: fontSizes.s13, marginBottom: 14 },
+  body: { color: '#555', fontSize: fontSizes.s15, lineHeight: 23 },
   reasonBox: { backgroundColor: '#f7f7f7', borderRadius: 10, marginTop: 18, padding: 14 },
-  reasonTitle: { color: '#333', fontSize: 14, fontWeight: '700', marginBottom: 5 },
-  reason: { color: '#555', fontSize: 14, lineHeight: 21 },
-  error: { color: '#8a1f1f', fontSize: 13, lineHeight: 20, marginTop: 12 },
+  reasonTitle: { color: '#333', fontSize: fontSizes.s14, fontFamily: fonts.bold, marginBottom: 5 },
+  reason: { color: '#555', fontSize: fontSizes.s14, lineHeight: 21 },
+  error: { color: '#8a1f1f', fontSize: fontSizes.s13, lineHeight: 20, marginTop: 12 },
   primary: { alignItems: 'center', backgroundColor: '#881c1c', borderRadius: 10, marginTop: 22, paddingVertical: 15 },
-  primaryText: { color: '#fff', fontSize: 15, fontWeight: '600' },
+  primaryText: { color: '#fff', fontSize: fontSizes.s15, fontFamily: fonts.semibold },
   secondary: { alignItems: 'center', borderColor: '#881c1c', borderRadius: 10, borderWidth: 1, marginTop: 10, paddingVertical: 14 },
-  secondaryText: { color: '#881c1c', fontSize: 15, fontWeight: '600' },
+  secondaryText: { color: '#881c1c', fontSize: fontSizes.s15, fontFamily: fonts.semibold },
   refresh: { alignItems: 'center', marginTop: 18, minHeight: 42, justifyContent: 'center' },
-  refreshText: { color: '#881c1c', fontSize: 14, fontWeight: '600' },
+  refreshText: { color: '#881c1c', fontSize: fontSizes.s14, fontFamily: fonts.semibold },
   continueSetup: { alignItems: 'center', backgroundColor: '#f4f4f4', borderRadius: 10, marginTop: 12, paddingVertical: 15 },
-  continueSetupText: { color: '#881c1c', fontSize: 15, fontWeight: '600' },
+  continueSetupText: { color: '#881c1c', fontSize: fontSizes.s15, fontFamily: fonts.semibold },
 });

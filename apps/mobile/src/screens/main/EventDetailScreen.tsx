@@ -1,7 +1,8 @@
+import { Text } from '../../components/AppText';
+import { fonts, fontSizes } from '../../constants/typography';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   View,
-  Text,
   StyleSheet,
   ScrollView,
   TouchableOpacity,
@@ -425,13 +426,13 @@ const styles = StyleSheet.create({
     backgroundColor: '#F2F2F2',
   },
   fallbackTitle: {
-    fontSize: 18,
-    fontWeight: '700',
+    fontSize: fontSizes.s18,
+    fontFamily: fonts.bold,
     color: '#1A1A1A',
     marginBottom: 8,
   },
   fallbackText: {
-    fontSize: 14,
+    fontSize: fontSizes.s14,
     color: '#666',
     textAlign: 'center',
     marginBottom: 16,
@@ -444,14 +445,14 @@ const styles = StyleSheet.create({
   },
   fallbackBtnText: {
     color: '#fff',
-    fontWeight: '600',
+    fontFamily: fonts.semibold,
   },
   fallbackLink: {
     marginTop: 16,
   },
   fallbackLinkText: {
     color: '#881c1c',
-    fontWeight: '600',
+    fontFamily: fonts.semibold,
   },
   statusBanner: {
     backgroundColor: '#FDECEA',
@@ -462,8 +463,8 @@ const styles = StyleSheet.create({
   },
   statusBannerText: {
     color: '#98190B',
-    fontWeight: '700',
-    fontSize: 14,
+    fontFamily: fonts.bold,
+    fontSize: fontSizes.s14,
   },
   safe: {
     flex: 1,
@@ -522,13 +523,13 @@ const styles = StyleSheet.create({
   },
   noticeText: {
     color: '#fff',
-    fontSize: 13,
-    fontWeight: '600',
+    fontSize: fontSizes.s13,
+    fontFamily: fonts.semibold,
   },
   heroBtnText: {
     color: '#fff',
-    fontSize: 18,
-    fontWeight: '600',
+    fontSize: fontSizes.s18,
+    fontFamily: fonts.semibold,
   },
   emojiWrapper: {
     width: 88,
@@ -540,7 +541,7 @@ const styles = StyleSheet.create({
     marginBottom: 14,
   },
   heroEmoji: {
-    fontSize: 44,
+    fontSize: fontSizes.s44,
   },
   badges: {
     flexDirection: 'row',
@@ -561,8 +562,8 @@ const styles = StyleSheet.create({
   },
   badgeFreeText: {
     color: 'rgba(255,255,255,0.9)',
-    fontSize: 11,
-    fontWeight: '700',
+    fontSize: fontSizes.s11,
+    fontFamily: fonts.bold,
     letterSpacing: 0.6,
   },
 
@@ -583,14 +584,14 @@ const styles = StyleSheet.create({
     marginBottom: 10,
   },
   categoryChipText: {
-    fontSize: 12,
-    fontWeight: '700',
+    fontSize: fontSizes.s12,
+    fontFamily: fonts.bold,
   },
 
   // Title
   title: {
-    fontSize: 26,
-    fontWeight: '800',
+    fontSize: fontSizes.s26,
+    fontFamily: fonts.extrabold,
     color: '#1A1A1A',
     lineHeight: 32,
     marginBottom: 6,
@@ -598,12 +599,12 @@ const styles = StyleSheet.create({
 
   // Organizer
   organizerLine: {
-    fontSize: 13,
+    fontSize: fontSizes.s13,
     color: '#888',
     marginBottom: 18,
   },
   organizerName: {
-    fontWeight: '700',
+    fontFamily: fonts.bold,
     color: '#555',
   },
 
@@ -632,7 +633,7 @@ const styles = StyleSheet.create({
     marginLeft: 36,
   },
   metaIcon: {
-    fontSize: 20,
+    fontSize: fontSizes.s20,
     width: 22,
     textAlign: 'center',
   },
@@ -641,14 +642,14 @@ const styles = StyleSheet.create({
     gap: 2,
   },
   metaLabel: {
-    fontSize: 10,
-    fontWeight: '700',
+    fontSize: fontSizes.s10,
+    fontFamily: fonts.bold,
     color: '#AAAAAA',
     letterSpacing: 0.8,
   },
   metaValue: {
-    fontSize: 15,
-    fontWeight: '600',
+    fontSize: fontSizes.s15,
+    fontFamily: fonts.semibold,
     color: '#1A1A1A',
   },
 
@@ -665,23 +666,23 @@ const styles = StyleSheet.create({
     shadowRadius: 3,
   },
   sectionTitle: {
-    fontSize: 16,
-    fontWeight: '800',
+    fontSize: fontSizes.s16,
+    fontFamily: fonts.extrabold,
     color: '#1A1A1A',
     marginBottom: 8,
   },
   description: {
-    fontSize: 14,
+    fontSize: fontSizes.s14,
     color: '#444',
     lineHeight: 22,
   },
   locationLine: {
-    fontSize: 14,
+    fontSize: fontSizes.s14,
     color: '#444',
     lineHeight: 20,
   },
   addressLine: {
-    fontSize: 13,
+    fontSize: fontSizes.s13,
     color: '#777',
     lineHeight: 19,
     marginTop: 2,
@@ -692,14 +693,14 @@ const styles = StyleSheet.create({
     marginTop: 12,
   },
   inlineLink: {
-    fontSize: 14,
-    fontWeight: '700',
+    fontSize: fontSizes.s14,
+    fontFamily: fonts.bold,
     color: '#8B1A1A',
   },
 
   // More dates
   dateLine: {
-    fontSize: 14,
+    fontSize: fontSizes.s14,
     color: '#444',
     lineHeight: 24,
   },
@@ -707,7 +708,7 @@ const styles = StyleSheet.create({
     color: '#999',
   },
   moreDatesNote: {
-    fontSize: 13,
+    fontSize: fontSizes.s13,
     color: '#888',
     marginTop: 4,
   },
@@ -738,8 +739,8 @@ const styles = StyleSheet.create({
   },
   linkBtnText: {
     color: '#8B1A1A',
-    fontSize: 15,
-    fontWeight: '700',
+    fontSize: fontSizes.s15,
+    fontFamily: fonts.bold,
   },
   mapBtn: {
     flex: 1,
@@ -750,7 +751,7 @@ const styles = StyleSheet.create({
   },
   mapBtnText: {
     color: '#fff',
-    fontSize: 15,
-    fontWeight: '700',
+    fontSize: fontSizes.s15,
+    fontFamily: fonts.bold,
   },
 });

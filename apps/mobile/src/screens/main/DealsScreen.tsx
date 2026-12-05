@@ -1,10 +1,10 @@
+import { Text, TextInput } from '../../components/AppText';
+import { fonts, fontSizes } from '../../constants/typography';
 import { Lucide } from '@react-native-vector-icons/lucide';
 import React, { useState, useMemo } from 'react';
 import {
   View,
-  Text,
   ScrollView,
-  TextInput,
   TouchableOpacity,
   ActivityIndicator,
   StyleSheet,
@@ -137,8 +137,8 @@ const styles = StyleSheet.create({
     paddingBottom: 8,
   },
   headerTitle: {
-    fontSize: 20,          
-    fontWeight: '800',
+    fontSize: fontSizes.s20,
+    fontFamily: fonts.extrabold,
     color: '#1A1A1A',
     letterSpacing: -0.3,
   },
@@ -160,18 +160,18 @@ const styles = StyleSheet.create({
     elevation: 2,
   },
   searchIcon: {
-    fontSize: 14,
+    fontSize: fontSizes.s14,
     marginRight: 8,
   },
   searchInput: {
     flex: 1,
-    fontSize: 15,
+    fontSize: fontSizes.s15,
     color: '#1A1A1A',
     paddingVertical: 0,
   },
   sectionTitle: {
-    fontSize: 17,
-    fontWeight: '700',
+    fontSize: fontSizes.s17,
+    fontFamily: fonts.bold,
     color: '#1A1A1A',
     marginHorizontal: 16,
     marginBottom: 8,
@@ -190,8 +190,8 @@ const styles = StyleSheet.create({
     paddingVertical: 60,
   },
   emptyText: {
-    fontSize: 15,
+    fontSize: fontSizes.s15,
     color: '#999',
-    fontWeight: '500',
+    fontFamily: fonts.semibold,
   },
 });
