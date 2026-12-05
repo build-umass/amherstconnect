@@ -1,0 +1,89 @@
+name: Deploy Supabase dev migrations
+
+on:
+  push:
+    branches: [dev]
+    paths:
+      - supabase/migrations/**
+      - scripts/deploy-supabase.mjs
+      - scripts/deployment/**
+      - .github/workflows/deploy-supabase-dev.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: supabase-migrations-amherst-connect-dev
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    if: github.repository == 'build-umass/amherstconnect' && github.ref == 'refs/heads/dev'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    outputs:
+      sha: ${{ steps.seal.outputs.sha }}
+      digest: ${{ steps.seal.outputs.digest }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: 24
+          cache: npm
+      - name: Require existing approval and dev-only environment rules
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/deploy-supabase.mjs gate
+      - name: Install repository-pinned CLI and test dependencies
+        run: |
+          npm ci
+          npm ci --prefix apps/mobile
+      - name: Snapshot candidate
+        id: candidate
+        run: node scripts/deploy-supabase.mjs manifest
+      - name: Test deployment guards
+        run: npm run test:supabase-deploy
+      - name: Verify migrations and database behavior locally
+        run: npm run supabase:verify
+      - name: Seal the tested migration candidate
+        id: seal
+        env:
+          EXPECTED_MIGRATION_DIGEST: ${{ steps.candidate.outputs.digest }}
+        run: node scripts/deploy-supabase.mjs manifest
+
+  deploy:
+    needs: prepare
+    environment: amherst-connect-dev-migrations
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: Recheck approval configuration before exposing database credentials
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/deploy-supabase.mjs gate
+      - name: Check history, apply the approved candidate and verify
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED_DEV_SHA: ${{ needs.prepare.outputs.sha }}
+          EXPECTED_MIGRATION_DIGEST: ${{ needs.prepare.outputs.digest }}
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+          BACKUP_REFERENCE: ${{ vars.SUPABASE_BACKUP_REFERENCE }}
+          BACKUP_VERIFIED_AT: ${{ vars.SUPABASE_BACKUP_VERIFIED_AT }}
+        run: node scripts/deploy-supabase.mjs apply
