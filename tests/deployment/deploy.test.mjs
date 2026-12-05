@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import YAML from 'yaml';
-import { deploy, manifest, assertCandidate, requireVerifiedCommit, gate } from '../../scripts/deploy-supabase.mjs';
+import { deploy, manifest, assertCandidate, requireVerifiedCommit, gate, supabaseCli } from '../../scripts/deploy-supabase.mjs';
 import { validateHistory, validateResult, validateEnvironment } from '../../scripts/deployment/guards.mjs';
 
 const files = [1, 2, 3].map(i => ({ file: `2026120${i}0001_test_${i}.sql`, version: `2026120${i}0001`, name: `test_${i}` }));
@@ -122,4 +122,33 @@ test('CI gate requires both successful jobs on the exact dev push SHA', async t 
 test('an unexpected apply receipt cannot be reported as a successful deployment', async () => {
   const f = fixture(), original = f.options.cli;
   await assert.rejects(deploy({ ...f.options, cli: async phase => { const result = await original(phase);return phase === 'apply' ? { ...result, migrations: ['unexpected.sql'] } : result; } }), /CLI migrations differ/);
+});
+
+
+test('push commands explicitly request JSON and parse the complete pending/no-op response', t => {
+  const previous = process.env.SUPABASE_DB_PASSWORD;process.env.SUPABASE_DB_PASSWORD = 'local-test-only';
+  t.after(() => { if (previous === undefined) delete process.env.SUPABASE_DB_PASSWORD; else process.env.SUPABASE_DB_PASSWORD = previous; });
+  for (const phase of ['preview', 'apply']) for (const migrations of [[], ['209912310001_cli_output_probe.sql']]) {
+    const response = { upToDate: !migrations.length, dryRun: phase === 'preview', migrations, seeds: [], roles: [] };
+    const output = JSON.stringify(response, null, 2) + '\n';
+    const result = supabaseCli(phase, (_bin, args) => {
+      assert.deepEqual(args.slice(0, 2), ['db', 'push']);
+      assert.equal(args[args.indexOf('--output-format') + 1], 'json');
+      assert.equal(args[args.indexOf('--project-ref') + 1], 'qcoqrutsrjfxcwhplrhi');
+      assert.ok(args.includes('--skip-vault'));
+      assert.equal(args.includes('--dry-run'), phase === 'preview');
+      return output;
+    });
+    assert.deepEqual(result, response);
+  }
+});
+test('CLI rejects text/malformed JSON without leaking captured output', t => {
+  const previous = process.env.SUPABASE_DB_PASSWORD;process.env.SUPABASE_DB_PASSWORD = 'local-test-only';
+  t.after(() => { if (previous === undefined) delete process.env.SUPABASE_DB_PASSWORD; else process.env.SUPABASE_DB_PASSWORD = previous; });
+  for (const output of ['Remote database is up to date.\n', 'malformed-private-output {']) {
+    assert.throws(() => supabaseCli('preview', () => output), error => {
+      assert.match(error.message, /valid JSON result/);
+      assert.ok(!error.message.includes(output.trim()));return true;
+    });
+  }
 });

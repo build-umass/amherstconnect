@@ -74,17 +74,18 @@ export async function deploy({ files, query, cli, report = console.log }) {
   report(`Verified ${files.length} migration records, public-table RLS and constraints.`);
   return pending;
 }
-function supabaseCli(phase) {
+export function supabaseCli(phase, run = execFileSync) {
+  assert.ok(['link', 'preview', 'apply'].includes(phase), 'Unknown CLI phase');
   assert.ok(process.env.SUPABASE_DB_PASSWORD, 'Missing protected database password');
   const bin = resolve('node_modules/.bin/supabase');
   const args = phase === 'link' ? ['link', '--project-ref', PROJECT, '--yes']
-    : ['db', 'push', '--linked', '--project-ref', PROJECT, '--skip-vault', ...(phase === 'preview' ? ['--dry-run'] : ['--yes'])];
+    : ['db', 'push', '--linked', '--project-ref', PROJECT, '--skip-vault', '--output-format', 'json', ...(phase === 'preview' ? ['--dry-run'] : ['--yes'])];
   let output;
-  try { output = execFileSync(bin, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 600_000 }); }
+  try { output = run(bin, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 600_000 }); }
   catch { throw new Error(`Supabase CLI ${phase} failed; inspect hosted history before retrying. Output omitted to protect credentials.`); }
   if (phase === 'preview' || phase === 'apply') {
-    const result = output.split('\n').find(l => l.startsWith('{') && l.includes('"migrations"'));
-    assert.ok(result, 'CLI did not provide a structured result'); return JSON.parse(result);
+    try { return JSON.parse(output); }
+    catch { throw new Error('CLI did not provide a valid JSON result; output omitted to protect credentials.'); }
   }
 }
 async function main() {
