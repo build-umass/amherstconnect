@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import YAML from 'yaml';
-import { deploy, manifest, assertCandidate, requireVerifiedCommit, gate, supabaseCli, cliFailureDetails } from '../../scripts/deploy-supabase.mjs';
+import { deploy, manifest, assertCandidate, requireVerifiedCommit, gate, supabaseCli, cliFailureDetails, DEV_POOLER_URL } from '../../scripts/deploy-supabase.mjs';
 import { validateHistory, validateResult, validateEnvironment } from '../../scripts/deployment/guards.mjs';
 
 const files = [1, 2, 3].map(i => ({ file: `2026120${i}0001_test_${i}.sql`, version: `2026120${i}0001`, name: `test_${i}` }));
@@ -48,7 +48,7 @@ test('environment fails closed without required reviewers', () => {
 test('deployment checks history before/after apply and verifies postflight', async () => {
   const f = fixture();
   assert.deepEqual(await deploy(f.options), files.slice(1).map(f => f.file));
-  assert.deepEqual(f.calls, ['link', 'preview', 'apply']);
+  assert.deepEqual(f.calls, ['preview', 'apply']);
   assert.equal(f.queries.filter(q => q.includes('select version,name')).length, 3);
 });
 test('no-update runs verify state without linking or pushing', async () => {
@@ -61,7 +61,7 @@ test('changed history or an unexpected pending list cannot reach apply', async (
 });
 test('partial failure is never retried, repaired or marked successful', async () => {
   const f = fixture({ failApply: true });await assert.rejects(deploy(f.options), /Partial apply failed/);
-  assert.deepEqual(f.calls, ['link', 'preview', 'apply']);assert.equal(f.history().length, 2);
+  assert.deepEqual(f.calls, ['preview', 'apply']);assert.equal(f.history().length, 2);
 });
 test('postflight fails when public RLS or constraint checks report a problem', async () => {
   for (const problem of ['RLS disabled', 'Constraint not validated']) await assert.rejects(deploy(fixture({ checks: [{ problem, object_name: 'example' }] }).options), /Post-deployment/);
@@ -134,7 +134,8 @@ test('push commands explicitly request JSON and parse the complete pending/no-op
     const result = supabaseCli(phase, (_bin, args) => {
       assert.deepEqual(args.slice(0, 2), ['db', 'push']);
       assert.equal(args[args.indexOf('--output-format') + 1], 'json');
-      assert.equal(args[args.indexOf('--project-ref') + 1], 'qcoqrutsrjfxcwhplrhi');
+      assert.equal(args[args.indexOf('--db-url') + 1], DEV_POOLER_URL);
+      assert.ok(!args.includes('--linked'));assert.ok(!args.includes('--project-ref'));
       assert.ok(args.includes('--skip-vault'));
       assert.equal(args.includes('--dry-run'), phase === 'preview');
       return output;
@@ -170,4 +171,27 @@ test('CLI failures retain safe codes and SQLSTATE without exposing output or cre
   assert.equal(cliFailureDetails({ status:1, stderr:JSON.stringify({error:{code:'DbConfigIpv6Error',message:'private-password-value'}}) }), ' (exit 1, DbConfigIpv6Error)');
   assert.equal(cliFailureDetails({ code:'ENOBUFS', stderr:'large private output' }), ' (ENOBUFS)');
   assert.equal(cliFailureDetails({status:1,stdout:JSON.stringify({error:{code:'not-an-allowed-identifier'}})}), ' (exit 1)');
+});
+
+
+test('preview and apply use the fixed dev session pooler and pass the exact password only through PGPASSWORD', t => {
+  const keys = ['SUPABASE_DB_PASSWORD', 'PGPASSWORD'];
+  const before = Object.fromEntries(keys.map(key => [key, process.env[key]]));
+  t.after(() => { for (const key of keys) if (before[key] === undefined) delete process.env[key]; else process.env[key] = before[key]; });
+  // Deliberately include URI/shell metacharacters to catch interpolation or encoding.
+  process.env.SUPABASE_DB_PASSWORD = 'local-only @:/#%!? test';process.env.PGPASSWORD = 'wrong ambient value';
+  const url = new URL(DEV_POOLER_URL);
+  assert.equal(url.hostname, 'aws-0-us-east-1.pooler.supabase.com');assert.equal(url.port, '5432');
+  assert.equal(url.username, 'postgres.qcoqrutsrjfxcwhplrhi');assert.equal(url.password, '');
+  assert.equal(url.pathname, '/postgres');assert.equal(url.search, '?sslmode=require');
+  for (const phase of ['preview', 'apply']) supabaseCli(phase, (_bin, args, options) => {
+    assert.deepEqual(args, ['db', 'push', '--db-url', DEV_POOLER_URL, '--skip-vault', '--output-format', 'json', phase === 'preview' ? '--dry-run' : '--yes']);
+    assert.equal(options.env.PGPASSWORD, process.env.SUPABASE_DB_PASSWORD);
+    assert.ok(!JSON.stringify(args).includes(process.env.SUPABASE_DB_PASSWORD));
+    assert.deepEqual(options.stdio, ['ignore', 'pipe', 'pipe']);
+    return JSON.stringify({dryRun: phase === 'preview', migrations: [], seeds: [], roles: []});
+  });
+  assert.throws(() => supabaseCli('link'), /Unknown CLI phase/);
+  delete process.env.SUPABASE_DB_PASSWORD;
+  assert.throws(() => supabaseCli('preview'), /Missing protected database password/);
 });
