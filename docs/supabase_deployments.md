@@ -60,6 +60,13 @@ approval responsibility, not a self-reported timestamp checked by the runner.
 
 ## Failure and recovery
 
+CLI failures include only the exit status, recognized machine error code and
+SQLSTATE when present. Raw stdout/stderr, SQL and connection strings stay hidden.
+For example, `28P01` identifies rejected database authentication; `DbConfigIpv6Error`
+identifies connection configuration. Do not infer either from a generic preview
+failure. Logs from older runs that discarded these fields cannot establish the
+underlying cause on their own.
+
 - **Preflight fails:** no migrations have been pushed. Correct the specific
   approval, credential, CI or history issue; do not bypass it with history repair.
 - **Apply fails:** earlier migrations may have committed. Inspect remote history

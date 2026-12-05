@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import YAML from 'yaml';
-import { deploy, manifest, assertCandidate, requireVerifiedCommit, gate, supabaseCli } from '../../scripts/deploy-supabase.mjs';
+import { deploy, manifest, assertCandidate, requireVerifiedCommit, gate, supabaseCli, cliFailureDetails } from '../../scripts/deploy-supabase.mjs';
 import { validateHistory, validateResult, validateEnvironment } from '../../scripts/deployment/guards.mjs';
 
 const files = [1, 2, 3].map(i => ({ file: `2026120${i}0001_test_${i}.sql`, version: `2026120${i}0001`, name: `test_${i}` }));
@@ -151,4 +151,23 @@ test('CLI rejects text/malformed JSON without leaking captured output', t => {
       assert.ok(!error.message.includes(output.trim()));return true;
     });
   }
+});
+
+
+test('CLI failures retain safe codes and SQLSTATE without exposing output or credentials', t => {
+  const keys = ['SUPABASE_DB_PASSWORD','SUPABASE_ACCESS_TOKEN','GH_TOKEN'];
+  const previous = Object.fromEntries(keys.map(key => [key, process.env[key]]));
+  t.after(() => { for (const key of keys) if (previous[key] === undefined) delete process.env[key]; else process.env[key] = previous[key]; });
+  process.env.SUPABASE_DB_PASSWORD = 'private-password-value';
+  process.env.SUPABASE_ACCESS_TOKEN = 'private-token-value';process.env.GH_TOKEN = 'private-github-value';
+  const failure = { status: 1, stdout: JSON.stringify({ _tag:'Error', error:{ code:'DbConnectError', message:'Authentication failed (SQLSTATE 28P01) postgresql://postgres:private-password-value@db.example/postgres' } }), stderr:'private-token-value private-github-value sensitive SQL' };
+  assert.equal(cliFailureDetails(failure), ' (exit 1, DbConnectError, SQLSTATE 28P01)');
+  assert.throws(() => supabaseCli('preview', () => { throw failure; }), error => {
+    assert.match(error.message, /preview failed \(exit 1, DbConnectError, SQLSTATE 28P01\)/);
+    for (const key of keys) assert.ok(!error.message.includes(process.env[key]));
+    assert.ok(!error.message.includes('postgresql://'));assert.ok(!error.message.includes('sensitive SQL'));return true;
+  });
+  assert.equal(cliFailureDetails({ status:1, stderr:JSON.stringify({error:{code:'DbConfigIpv6Error',message:'private-password-value'}}) }), ' (exit 1, DbConfigIpv6Error)');
+  assert.equal(cliFailureDetails({ code:'ENOBUFS', stderr:'large private output' }), ' (ENOBUFS)');
+  assert.equal(cliFailureDetails({status:1,stdout:JSON.stringify({error:{code:'not-an-allowed-identifier'}})}), ' (exit 1)');
 });
