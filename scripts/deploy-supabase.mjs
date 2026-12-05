@@ -63,7 +63,6 @@ export async function deploy({ files, query, cli, report = console.log }) {
   const pending = validateHistory(files, await query(historyQuery));
   if (pending.length) {
     report(`Pending migrations (${pending.length}):\n${pending.join('\n')}`);
-    await cli('link');
     validateResult(await cli('preview'), pending, true);
     assert.deepEqual(validateHistory(files, await query(historyQuery)), pending, 'Hosted history changed during preflight');
     // Never retry a write or repair migration history automatically.
@@ -94,14 +93,16 @@ export function cliFailureDetails(error) {
   return details.length ? ` (${details.join(', ')})` : '';
 }
 
+// Fixed dev session pooler: explicit URL avoids linked/direct IPv6 discovery.
+// Keep the password in the child environment, never in the URL or argv.
+export const DEV_POOLER_URL = `postgresql://postgres.${PROJECT}@aws-0-us-east-1.pooler.supabase.com:5432/postgres?sslmode=require`;
 export function supabaseCli(phase, run = execFileSync) {
-  assert.ok(['link', 'preview', 'apply'].includes(phase), 'Unknown CLI phase');
+  assert.ok(['preview', 'apply'].includes(phase), 'Unknown CLI phase');
   assert.ok(process.env.SUPABASE_DB_PASSWORD, 'Missing protected database password');
   const bin = resolve('node_modules/.bin/supabase');
-  const args = phase === 'link' ? ['link', '--project-ref', PROJECT, '--yes']
-    : ['db', 'push', '--linked', '--project-ref', PROJECT, '--skip-vault', '--output-format', 'json', ...(phase === 'preview' ? ['--dry-run'] : ['--yes'])];
+  const args = ['db', 'push', '--db-url', DEV_POOLER_URL, '--skip-vault', '--output-format', 'json', ...(phase === 'preview' ? ['--dry-run'] : ['--yes'])];
   let output;
-  try { output = run(bin, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 600_000 }); }
+  try { output = run(bin, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 600_000, env: { ...process.env, PGPASSWORD: process.env.SUPABASE_DB_PASSWORD } }); }
   catch (error) { throw new Error(`Supabase CLI ${phase} failed${cliFailureDetails(error)}; inspect hosted history before retrying. Raw output omitted to protect credentials.`); }
   if (phase === 'preview' || phase === 'apply') {
     try { return JSON.parse(output); }

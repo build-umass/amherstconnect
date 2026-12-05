@@ -37,8 +37,8 @@ This PR does not configure environments, secrets or repository settings.
    belongs to dev and passed CI, and uses the repository-pinned CLI. Dependencies
    are installed with lifecycle hooks disabled before database secrets are passed.
 5. The runner validates that hosted migration versions/names form an ordered
-   prefix of the committed files. It links to the fixed project for IPv4 pooler
-   access, checks the CLI dry-run list, rechecks history, then pushes only that
+   prefix of the committed files. Both preview and apply use the fixed dev IPv4
+   session pooler, check the CLI dry-run list, recheck history, then push only that
    suffix with `--skip-vault`. Seeds, custom roles and config pushes are excluded.
 6. Postflight requires matching complete history, RLS on all public tables and
    validated public constraints. The summary reports the commit and applied count.
@@ -57,6 +57,20 @@ History checks compare versions/names, not SQL contents or arbitrary schema drif
 Investigate suspected manual schema changes separately before deployment. Avoid
 concurrent manual DDL/imports during schema changes. Backup review is a human
 approval responsibility, not a self-reported timestamp checked by the runner.
+
+## Database connection
+
+Preview and apply use `--db-url` with the verified dev session pooler
+`aws-0-us-east-1.pooler.supabase.com:5432`, user
+`postgres.qcoqrutsrjfxcwhplrhi`, database `postgres`, and `sslmode=require`.
+The existing protected `SUPABASE_DB_PASSWORD` is passed unchanged as `PGPASSWORD`
+to the CLI process; the URL contains no password. No new secret is required.
+
+This avoids the pinned CLI's linked-project discovery, which can try the direct
+IPv6 database endpoint and fail with `DbConfigIpv6Error` before authentication.
+A successful `supabase link` does not guarantee usable pooler discovery. The
+session port is 5432, not the transaction pooler's 6543. If the dev project's
+pooler endpoint changes, review and update the fixed URL before deploying.
 
 ## Failure and recovery
 
