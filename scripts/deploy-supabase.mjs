@@ -74,6 +74,26 @@ export async function deploy({ files, query, cli, report = console.log }) {
   report(`Verified ${files.length} migration records, public-table RLS and constraints.`);
   return pending;
 }
+// Surface only machine error identifiers, never raw output, connection strings
+// or SQL. These fields distinguish authentication/network/config failures safely.
+export function cliFailureDetails(error) {
+  const details = [];
+  if (Number.isInteger(error.status)) details.push(`exit ${error.status}`);
+  const outputs = [error.stdout, error.stderr].filter(Boolean).map(value => String(value));
+  const codes = [error.code];
+  for (const output of outputs) for (const candidate of [output, ...output.split('\n')]) {
+    try { codes.push(JSON.parse(candidate)?.error?.code); } catch {}
+  }
+  const secrets = ['SUPABASE_DB_PASSWORD', 'SUPABASE_ACCESS_TOKEN', 'GH_TOKEN']
+    .map(key => process.env[key]).filter(Boolean);
+  const safe = value => !secrets.some(secret => value.includes(secret));
+  const code = codes.find(value => typeof value === 'string' && /^(Db[A-Za-z0-9]+Error|ENOENT|EACCES|ETIMEDOUT|ENOBUFS)$/.test(value) && safe(value));
+  if (code) details.push(code);
+  const state = outputs.join('\n').match(/\bSQLSTATE[\s:=(]*([0-9A-Z]{5})\b/)?.[1];
+  if (state && safe(state)) details.push(`SQLSTATE ${state}`);
+  return details.length ? ` (${details.join(', ')})` : '';
+}
+
 export function supabaseCli(phase, run = execFileSync) {
   assert.ok(['link', 'preview', 'apply'].includes(phase), 'Unknown CLI phase');
   assert.ok(process.env.SUPABASE_DB_PASSWORD, 'Missing protected database password');
@@ -82,7 +102,7 @@ export function supabaseCli(phase, run = execFileSync) {
     : ['db', 'push', '--linked', '--project-ref', PROJECT, '--skip-vault', '--output-format', 'json', ...(phase === 'preview' ? ['--dry-run'] : ['--yes'])];
   let output;
   try { output = run(bin, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 600_000 }); }
-  catch { throw new Error(`Supabase CLI ${phase} failed; inspect hosted history before retrying. Output omitted to protect credentials.`); }
+  catch (error) { throw new Error(`Supabase CLI ${phase} failed${cliFailureDetails(error)}; inspect hosted history before retrying. Raw output omitted to protect credentials.`); }
   if (phase === 'preview' || phase === 'apply') {
     try { return JSON.parse(output); }
     catch { throw new Error('CLI did not provide a valid JSON result; output omitted to protect credentials.'); }
