@@ -79,4 +79,6 @@ export interface PublishingContext {
   organizerName: string;
   weeklyCap: number;
   remainingThisWeek: number;
+  /** Why posting is off right now; null/absent when the organizer can post. Server only. */
+  blockedCode?: ListingErrorCode | null;
 }
