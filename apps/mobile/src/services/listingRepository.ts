@@ -260,6 +260,23 @@ export function createFixtureListingRepository(options: FixtureOptions = {}): Fi
       if (hasEnded(entry)) {
         return { ...FIXTURE_ERRORS.not_editable, message: "This listing has ended, so it can't be edited." };
       }
+      // Same rule as the server: once the event is running its start is fixed
+      // and it needs an end in the future.
+      const storedStart = Date.parse((entry.input as PublishEventInput).startsAt);
+      if (storedStart <= now().getTime()) {
+        const fieldErrors: Partial<Record<string, string>> = {};
+        if (Date.parse(input.startsAt) !== storedStart) {
+          fieldErrors.startsAt = "This event has started, so its start time can't change.";
+        }
+        if (!input.endsAt) {
+          fieldErrors.endsAt = 'An event that has started needs an end time in the future.';
+        } else if (Date.parse(input.endsAt) <= now().getTime()) {
+          fieldErrors.endsAt = 'The end must be in the future.';
+        }
+        if (Object.keys(fieldErrors).length > 0) {
+          return { ok: false, code: 'validation', message: 'Some fields need changes.', fieldErrors };
+        }
+      }
       const { listingId, ...fields } = input;
       published[index] = { ...entry, input: { ...fields, requestKey: entry.input.requestKey } };
       times.get(listingId)!.updatedAt = now().toISOString();

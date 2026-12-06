@@ -422,3 +422,28 @@ test('an ended event cannot be edited and is listed with canEdit false', async (
   clock = new Date('2026-12-02T17:00:00.000Z'); // an end equal to now has ended
   assert.equal((await repo.updateEvent(edit(withEnd.listingId))).code, 'not_editable');
 });
+
+test('a running event keeps its start and needs a future end, as on the server', async () => {
+  let clock = new Date('2026-12-01T15:00:00.000Z');
+  const repo = createFixtureListingRepository({ delayMs: 0, now: () => clock });
+  const start = '2026-12-02T15:00:00.000Z';
+  const posted = await repo.publishEvent(event('k1', { startsAt: start, endsAt: '2026-12-02T17:00:00.000Z' }));
+
+  clock = new Date('2026-12-02T16:00:00.000Z'); // running
+  const moved = await repo.updateEvent(edit(posted.listingId, { startsAt: '2026-12-03T15:00:00.000Z', endsAt: '2026-12-03T17:00:00.000Z' }));
+  assert.equal(moved.code, 'validation');
+  assert.equal(moved.fieldErrors.startsAt, "This event has started, so its start time can't change.");
+  const noEnd = await repo.updateEvent(edit(posted.listingId, { startsAt: start, endsAt: null }));
+  assert.equal(noEnd.fieldErrors.endsAt, 'An event that has started needs an end time in the future.');
+  const pastEnd = await repo.updateEvent(edit(posted.listingId, { startsAt: start, endsAt: '2026-12-02T15:30:00.000Z' }));
+  assert.equal(pastEnd.fieldErrors.endsAt, 'The end must be in the future.');
+  assert.equal(repo.published[0].input.startsAt, start, 'refused edits change nothing');
+
+  // So a refused move can't make the withdrawal look unstarted and refund the slot.
+  const before = (await repo.getPublishingContext(FIXTURE_ORGANIZER_ID)).remainingThisWeek;
+  await repo.withdrawListing(withdrawal(posted.listingId));
+  assert.equal((await repo.getPublishingContext(FIXTURE_ORGANIZER_ID)).remainingThisWeek, before);
+
+  const extended = await repo.updateEvent(edit(posted.listingId, { startsAt: start, endsAt: '2026-12-02T20:00:00.000Z' }));
+  assert.equal(extended.code, 'not_editable', 'withdrawn by now');
+});

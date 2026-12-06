@@ -60,10 +60,17 @@ drop policy organizer_event_update on public.events;
 -- has always used, in the same order. Authorization never looks at
 -- profiles.role (users can set it themselves). Withdrawing passes false for
 -- the kill switch so organizers can always take a listing down.
+--
+-- Call it only while holding the organizer's advisory lock, so a revocation
+-- or kill-switch change that committed while the caller waited is seen. It
+-- takes FOR SHARE locks on the rows it reads (the kill switch, the organizer,
+-- then the membership), so one that starts afterwards waits for the caller's
+-- transaction: the decision holds through the caller's writes. Volatile,
+-- because row locks are not allowed in a stable function.
 create function public.listing_authorize(p_organizer_id uuid, p_check_kill_switch boolean)
 returns jsonb
 language plpgsql
-stable
+volatile
 security definer
 set search_path = ''
 as $$
@@ -76,23 +83,27 @@ begin
       'message', 'Sign in to post.');
   end if;
 
-  if p_check_kill_switch and not public.organizer_content_enabled() then
-    return jsonb_build_object('ok', false, 'code', 'organizer_content_disabled',
-      'message', 'Posting is temporarily unavailable.');
+  if p_check_kill_switch then
+    perform 1 from public.app_config c where c.key = 'organizer_content_enabled' for share;
+    if not public.organizer_content_enabled() then
+      return jsonb_build_object('ok', false, 'code', 'organizer_content_disabled',
+        'message', 'Posting is temporarily unavailable.');
+    end if;
   end if;
 
-  if not exists (
-    select 1
-    from public.organizer_memberships m
-    where m.organizer_id = p_organizer_id
-      and m.profile_id = v_uid
-      and m.revoked_at is null
-  ) then
+  select * into v_organizer from public.organizers o where o.id = p_organizer_id for share;
+
+  perform 1
+  from public.organizer_memberships m
+  where m.organizer_id = p_organizer_id
+    and m.profile_id = v_uid
+    and m.revoked_at is null
+  for share;
+  if not found then
     return jsonb_build_object('ok', false, 'code', 'not_member',
       'message', 'You are not a member of this organizer.');
   end if;
 
-  select * into v_organizer from public.organizers o where o.id = p_organizer_id;
   if v_organizer.posting_revoked_at is not null then
     return jsonb_build_object('ok', false, 'code', 'posting_revoked',
       'message', 'Posting access for this organizer has been revoked.');
@@ -341,14 +352,15 @@ begin
       'message', 'organizerId and requestKey must be UUIDs');
   end if;
 
+  -- One publisher per organizer at a time: the cap check and the ledger
+  -- insert below must not interleave with another publish.
+  perform pg_advisory_xact_lock(hashtextextended('organizer_publications:' || v_organizer_id::text, 0));
+
+  -- Authorize under the lock: see listing_authorize.
   v_auth := public.listing_authorize(v_organizer_id, true);
   if v_auth is not null then
     return v_auth;
   end if;
-
-  -- One publisher per organizer at a time: the cap check and the ledger
-  -- insert below must not interleave with another publish.
-  perform pg_advisory_xact_lock(hashtextextended('organizer_publications:' || v_organizer_id::text, 0));
 
   -- Replay: a retry of an earlier call returns the original listing, even if
   -- it was withdrawn since. This runs after authorization on purpose, so a
@@ -505,12 +517,13 @@ begin
       'message', 'organizerId and listingId must be UUIDs');
   end if;
 
+  perform pg_advisory_xact_lock(hashtextextended('organizer_publications:' || v_organizer_id::text, 0));
+
+  -- Authorize under the lock: see listing_authorize.
   v_auth := public.listing_authorize(v_organizer_id, true);
   if v_auth is not null then
     return v_auth;
   end if;
-
-  perform pg_advisory_xact_lock(hashtextextended('organizer_publications:' || v_organizer_id::text, 0));
 
   -- Locking the row keeps a concurrent reviewer removal from slipping between
   -- the status check and the writes. The ownership test is in the SELECT so
@@ -692,14 +705,15 @@ begin
       'message', 'listingType must be event or deal');
   end if;
 
+  -- Shares the publish lock, so a withdrawal and a publish at the cap are
+  -- ordered: the slot is either back before the publish counts or not at all.
+  perform pg_advisory_xact_lock(hashtextextended('organizer_publications:' || v_organizer_id::text, 0));
+
+  -- Authorize under the lock: see listing_authorize.
   v_auth := public.listing_authorize(v_organizer_id, false);
   if v_auth is not null then
     return v_auth;
   end if;
-
-  -- Shares the publish lock, so a withdrawal and a publish at the cap are
-  -- ordered: the slot is either back before the publish counts or not at all.
-  perform pg_advisory_xact_lock(hashtextextended('organizer_publications:' || v_organizer_id::text, 0));
 
   if p_input ->> 'listingType' = 'deal' then
     return jsonb_build_object('ok', false, 'code', 'not_found',

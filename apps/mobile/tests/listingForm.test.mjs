@@ -223,6 +223,22 @@ test('an edit with an unchanged future start, or a new future start, still passe
   assert.match(earlier.errors.startsAt, /passed/);
 });
 
+test('an unchanged start keeps its stored seconds and milliseconds', () => {
+  // The form shows 09:00 for a stored 14:00:37.123Z; leaving it alone must
+  // send the stored instant back, or the server sees a moved start.
+  const running = { currentStartsAt: '2026-11-20T14:00:37.123Z' };
+  const base = { startDate: '2026-11-20', startTime: '09:00', endDate: '2026-11-20', endTime: '12:00' };
+  const kept = prepareListing(eventDraft(base), ids, now, running);
+  assert.equal(kept.ok, true, JSON.stringify(kept));
+  assert.equal(kept.submission.input.startsAt, '2026-11-20T14:00:37.123Z');
+  // A different minute is still a move.
+  const moved = prepareListing(eventDraft({ ...base, startTime: '09:01' }), ids, now, running);
+  assert.equal(moved.errors.startsAt, "This event has started, so its start time can't change.");
+  // Before the start, an unchanged start is sent back exactly as well.
+  const upcoming = prepareListing(eventDraft(), ids, now, { currentStartsAt: '2026-12-05T23:00:05.500Z' });
+  assert.equal(upcoming.submission.input.startsAt, '2026-12-05T23:00:05.500Z');
+});
+
 test('validateListing takes the same edit option as prepareListing', () => {
   const running = { currentStartsAt: '2026-11-20T14:00:00.000Z' };
   const draft = eventDraft({ startDate: '2026-11-20', startTime: '09:00', endDate: '2026-11-20', endTime: '12:00' });

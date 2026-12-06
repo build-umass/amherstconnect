@@ -559,3 +559,52 @@ test('a publish waiting on the organizer lock is refused if access ends meanwhil
     assert.equal((await runEvents()).length, 0, `${change.name}: no event`);
   });
 });
+
+/** Publishes a fresh event for the lock-wait checks and returns its id. */
+async function publishForLockWait(organizer, title) {
+  await resetLedger();
+  const categories = await organizer.rpc('listing_categories', {});
+  const input = eventInput({
+    categoryIds: [categories.data[0].id],
+    title,
+    location: { venueId: null, streetAddress: '4 Queue Street, Amherst, MA' },
+  });
+  const published = await publish(organizer, input);
+  assert.equal(published.ok, true, JSON.stringify(published));
+  return { input, listingId: published.listingId };
+}
+
+async function storedEvent(listingId) {
+  const { data, error } = await service.from('events').select('title, status').eq('id', listingId).single();
+  if (error) throw error;
+  return data;
+}
+
+test('an edit waiting on the organizer lock is refused if access ends meanwhile', async () => {
+  await forEachAccessChange(async (organizer, change, apply) => {
+    const { input, listingId } = await publishForLockWait(organizer, 'Edit While Waiting');
+    const result = await whileCallWaits(
+      () => updateListing(organizer, listingId, { ...input, title: `Edited While Waiting [${RUN}]` }),
+      apply,
+    );
+    assert.equal(result.ok, false, `${change.name}: ${JSON.stringify(result)}`);
+    assert.equal(result.code, change.code, change.name);
+    assert.deepEqual(await storedEvent(listingId), { title: input.title, status: 'published' }, change.name);
+  });
+});
+
+test('a withdrawal waiting on the organizer lock is refused if access ends, but not for the kill switch', async () => {
+  await forEachAccessChange(async (organizer, change, apply) => {
+    const { input, listingId } = await publishForLockWait(organizer, 'Withdraw While Waiting');
+    const result = await whileCallWaits(() => withdraw(organizer, listingId), apply);
+    if (change.code === 'organizer_content_disabled') {
+      // Organizers can always take a listing down, even during the kill switch.
+      assert.equal(result.ok, true, `${change.name}: ${JSON.stringify(result)}`);
+      assert.equal((await storedEvent(listingId)).status, 'withdrawn');
+      return;
+    }
+    assert.equal(result.ok, false, `${change.name}: ${JSON.stringify(result)}`);
+    assert.equal(result.code, change.code, change.name);
+    assert.deepEqual(await storedEvent(listingId), { title: input.title, status: 'published' }, change.name);
+  });
+});
