@@ -82,5 +82,9 @@ jobs:
         run: npm ci
         working-directory: apps/mobile
 
+      - name: Install reviewer portal integration-test dependencies
+        run: npm ci
+        working-directory: apps/reviewer-portal
+
       - name: Verify Supabase migrations, database behavior, integrations, and schema
         run: npm run supabase:verify

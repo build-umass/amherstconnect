@@ -12,6 +12,7 @@ const steps = [
   { script: 'test:events:local', label: 'Run E03 Home and Event Details integration tests' },
   { script: 'test:push-devices:local', label: 'Run Q01 push device integration tests' },
   { script: 'test:publishing:local', label: 'Run organizer publishing integration tests' },
+  { script: 'test:reviewer-portal:local', label: 'Run reviewer portal authorization and moderation integration tests' },
   { script: 'supabase:lint', label: 'Lint the local database' },
 ];
 

@@ -107,7 +107,7 @@ test('live Applications does not show fixture applications; the other tabs stay 
 test('all live tabs use their repositories without replacing the Applications flow', async t => {
   const { document, click } = setup(t, { list: async () => [], read: async () => null }, {
     organizers: async () => [{ id: 'org', name: 'Live organizer', active: true, organizer_publishing_settings: { weekly_cap: 3 } }],
-    events: async () => [{ id: 'event', organizer_id: 'org', title: 'Live event', status: 'published' }],
+    listings: async () => [{ listing_id: 'event', listing_type: 'event', organizer_id: 'org', title: 'Live event', status: 'live' }],
     audit: async () => [{ id: 'activity', actor_profile_id: 'reviewer', action: 'application_approved' }],
   });
   for (const [tab, expected] of [['Organizers', 'Live organizer'], ['Listings', 'Live event'], ['Audit Log', 'application approved']]) {

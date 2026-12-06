@@ -1,20 +1,46 @@
 # BUILD reviewer portal
 
-Applications uses Supabase reviewer RPCs for its queue, details and approval or
-rejection. Approval creates organizer publishing access and an initial shared
-weekly cap of three through the existing backend transaction. Rejection requires
-a reason. A successful decision reloads the corresponding status queue and details.
+All four tabs use live Supabase reads. Applications retains its existing queue,
+private details, approval and required-reason rejection workflow. Approval grants
+publishing access and initializes the shared event/deal cap through the backend.
 
-Organizers, Listings and Audit Log use the merged tables and reviewer-only
-operations. Organizers shows approved organizers, their current cap and private
-contact, plus readable published events and activity. Listings shows published
-organizer events and supports individual removal with confirmation. Audit Log
-shows stored timestamps, actor profile IDs, actions and subject IDs.
+## Management
 
-The portal does not yet use the deals, bulk removal, cap and config APIs, which
-exist now: see `docs/architecture/listing_moderation_api.md`. Revocation is
-still Task 1.3. The portal explains the unavailable actions. It never falls back
-to sample data when a live request fails.
+- **Organizers:** approved organizers, private contact, cap, event/deal history and
+  audit history. Review and confirm a cap change (whole numbers 0–50). Zero pauses
+  new posts. Revocation requires a reason and confirmation, hides the organizer's
+  listings and blocks posting. The saved reason, timestamp and reviewer are shown.
+- **Listings:** server-side title/organizer search, organizer and status filters
+  (`live`, `hidden`, `withdrawn`, `removed`, `expired`). Individual event/deal
+  removal and bulk removal require a reason and confirmation. Bulk removal
+  preserves organizer access, the cap and already-used publication slots.
+- **Audit Log:** the full reviewer-authorized timeline, including application
+  decisions and revocations as well as listing/configuration activity. Listing
+  activity includes names when the backend supplies them; otherwise profile and
+  subject IDs are shown. There are no direct audit writes from the portal.
+- **Configuration:** inside Organizers, preserving the four-tab layout. Review
+  and confirm changes to the organizer-content switch, UMass-sync switch and
+  fallback weekly cap. Disabling organizer content hides organizer listings and
+  blocks publishing/editing; Localist content is unaffected. Disabling UMass
+  sync stops new imports, not existing-event visibility. Enabling it does not
+  dispatch an import or enable scheduling. The fallback cap affects only
+  organizers without an explicit cap, not stored approval/reviewer-set caps.
+
+The portal uses the backend's status semantics, not an arbitrary status editor.
+Only live/hidden listings offer removal; there is no restore or content-edit API.
+Imported Localist events are excluded and cannot be moderated through these
+operations. IDs, bookmarks and shared links are preserved when visibility changes.
+Each read is limited to the latest 500 rows, with a visible limit notice. Filters
+are sent to the server before that limit. Organizer detail reads share one fresh
+reviewer check and filter listings/activity by organizer before limiting results.
+
+All management mutations use the deployed reviewer RPCs described in
+`docs/architecture/listing_moderation_api.md` and the `revoke_organizer` operation
+in `supabase/migrations/202612060001_organizer_revocation.sql`. No migration is added here.
+Private contacts remain protected by reviewer RLS. The browser uses only the
+public client key; database functions independently enforce reviewer permissions.
+Session changes invalidate pending responses. Failed actions never claim success;
+refresh the saved state before retrying an uncertain request.
 
 ## Run locally
 
@@ -27,68 +53,37 @@ npm run dev
 ```
 
 Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` to your local
-Supabase API and public client key. Sign in with an existing local
-email/password account with active `content_reviewer_memberships`.
-The portal verifies `is_content_reviewer`; the database independently checks each
-reviewer RPC. Ordinary accounts are denied. Private contact information comes
-only from the authorized reviewer responses. Session changes invalidate pending
-UI responses and authorization checks.
-
-## Database dependency
-
-Task 1.2 migration `202611220002_organizer_application_decisions.sql` supplies
-`reviewer_list_organizer_applications`, `reviewer_get_organizer_application`,
-`approve_organizer_application` and `reject_organizer_application`. PR #63
-includes the existing AC-121 contributor commit without duplicating its backend.
-Apply the committed migrations in order to an isolated local stack before testing.
-Hosted rollout requires separate approval.
-
-The application queue supports pending, approved, rejected, revoked and withdrawn
-filters. Each queue/management read is limited to 500 rows with a limit notice.
-Reviewer checks from the former application fixtures are not stored by the backend.
-
-## AC-134 dependencies
-
-Verified against dev at 74207b5. No database changes are included.
-
-| Feature | Available interface | Remaining work |
-| --- | --- | --- |
-| Organizers, private contacts and cap reads | organizers, organization_contacts, organizer_publishing_settings under existing RLS | None for displayed reads |
-| Event removal | remove_organizer_event(p_event_id) | This RPC removes a published app-created event (status `removed`, reason `Removed by a reviewer.`) and records `listing_removed`; for a reason use `reviewer_remove_listing` (see `docs/architecture/listing_moderation_api.md`) |
-| Audit reads | audit_log under reviewer RLS | Human-readable actor names need an authorized profile read model |
-| Organizer revocation | Task 1.3 branch remains unmerged | Merge and review its revoke_organizer operation before connecting it |
-| Cap changes and config | reviewer_set_weekly_cap, reviewer_list_app_config, reviewer_set_app_config (Task 2.3) | Connect the portal; see `docs/architecture/listing_moderation_api.md` |
-| Deals, bulk removal and hidden listing history | reviewer_list_listings, reviewer_remove_listing, reviewer_remove_organizer_listings, reviewer_list_listing_activity (Task 2.3) | Connect the portal and verify the student view |
-
-Current event reads honor the existing client RLS: the page is a published-event
-moderation view, not an exhaustive listing-management queue. Imported Localist
-events are excluded. Removal preserves event IDs, bookmarks and organizer access.
-It changes status to removed with a standard reason; the UI does not claim a custom removal reason was saved.
-The deals lifecycle and the moderation API are in `docs/architecture/listing_moderation_api.md`.
-
+Supabase API and public client key. Sign in with an existing local email/password
+account with active `content_reviewer_memberships`. Apply committed migrations and
+seed data only to an isolated local stack. Hosted rollout requires separate approval.
 
 ## Verification
 
+From the repository root:
+
 ```sh
+npm --prefix apps/reviewer-portal ci
 npm --prefix apps/reviewer-portal test
 npm --prefix apps/reviewer-portal run build
 npm run verify
 npm run supabase:verify
 ```
 
-For an isolated local stack with migrations applied, run from the repository root:
+Set the two public `VITE_` values above for a configured build. CI runs portal
+unit tests/build and the real local integrations as part of Supabase verification.
+To run only the integrations against an already-running disposable local stack:
 
 ```sh
-node apps/reviewer-portal/integration/applications.mjs
-node apps/reviewer-portal/integration/management.mjs
+npm run test:reviewer-portal:local
 ```
 
-This loopback-only integration check creates disposable local fixture accounts.
-It checks actual login, private detail access, rejection, approval, membership,
-cap initialization, persistence and nonreviewer/anonymous denial. The management
-check additionally verifies event removal, student visibility, audit attribution,
-unchanged membership/cap and Localist protection. Stop or reset
-only the isolated stack you used after testing.
+The loopback-only integrations create disposable local accounts, sign in and use
+real REST/RPC calls. They cover application approval/rejection, reviewer and
+nonreviewer access, cap initialization/changes, event/deal publishing and removal,
+bulk removal without revocation, revocation with a reason, student visibility,
+configuration, full audit reads and Localist protection. Configuration is restored
+on exit; stop/reset only the isolated stack you created. They never use hosted
+credentials, send emails or dispatch imports/push notifications.
 
 ## Cloudflare Pages
 
