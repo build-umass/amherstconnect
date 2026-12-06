@@ -1,4 +1,5 @@
-// Local Supabase integration coverage for organizer event publishing (Task 2.1).
+// Local Supabase integration coverage for organizer event publishing (Tasks 2.1
+// and 2.2: publish, edit, withdraw and the lockdown of direct writes).
 // Run from the repo root after `supabase db reset`, or through
 // `npm run supabase:verify`. Signs in as the seeded demo organizer manager and
 // students (password auth), and uses the service role only to reset and clean
@@ -122,6 +123,32 @@ async function publish(client, input) {
   const { data, error } = await client.rpc('publish_organizer_event', { p_input: input });
   if (error) throw new Error(`publish_organizer_event raised: ${error.message}`);
   return data;
+}
+
+async function updateListing(client, listingId, input) {
+  const { requestKey, ...fields } = input;
+  const { data, error } = await client.rpc('update_organizer_event', { p_input: { ...fields, listingId } });
+  if (error) throw new Error(`update_organizer_event raised: ${error.message}`);
+  return data;
+}
+
+async function withdraw(client, listingId) {
+  const { data, error } = await client.rpc('withdraw_organizer_listing', {
+    p_input: { organizerId: ORGANIZER_ID, listingType: 'event', listingId },
+  });
+  if (error) throw new Error(`withdraw_organizer_listing raised: ${error.message}`);
+  return data;
+}
+
+/** Event ids a student can find in the feed for this run's search text. */
+async function studentFeedIds(student, search) {
+  const feed = await student.rpc('event_feed_filtered', {
+    p_from: new Date().toISOString(),
+    p_search: search,
+    p_limit: 20,
+  });
+  assert.equal(feed.error, null);
+  return feed.data.map((row) => row.event_id);
 }
 
 before(async () => {
@@ -288,6 +315,142 @@ test('a student who is not a member cannot publish for the organizer', async () 
   assert.equal((await runEvents()).length, 0);
 });
 
+test('organizer edits and withdraws a listing, and students see each change', async () => {
+  await resetLedger();
+  const organizer = await signedIn(ORGANIZER_EMAIL);
+  const student = await signedIn(STUDENT_EMAIL);
+  const categories = await organizer.rpc('listing_categories', {});
+  const categoryIds = [categories.data[0].id];
+
+  const input = eventInput({
+    categoryIds,
+    title: 'Edit Me',
+    location: { venueId: null, streetAddress: '3 Original Lane, Amherst, MA' },
+  });
+  const published = await publish(organizer, input);
+  assert.equal(published.ok, true, JSON.stringify(published));
+  const listingId = published.listingId;
+  assert.equal(published.remainingThisWeek, WEEKLY_CAP - 1);
+
+  // Edit the title and location: a student sees the new values, no slot is used.
+  const edited = await updateListing(organizer, listingId, {
+    ...input,
+    title: `Edited Title [${RUN}]`,
+    location: { venueId: null, streetAddress: '4 Changed Street, Amherst, MA' },
+  });
+  assert.deepEqual(edited, { ok: true, listingId, remainingThisWeek: WEEKLY_CAP - 1 });
+  const feed = await student.rpc('event_feed_filtered', {
+    p_from: new Date().toISOString(),
+    p_search: RUN,
+    p_limit: 20,
+  });
+  const row = feed.data.find((item) => item.event_id === listingId);
+  assert.ok(row, 'the edited event is in the student feed');
+  assert.equal(row.title, `Edited Title [${RUN}]`);
+  assert.equal(row.location_name, '4 Changed Street, Amherst, MA');
+  const details = await student.rpc('event_details', { p_event_id: listingId });
+  assert.equal(details.data[0].title, `Edited Title [${RUN}]`);
+
+  // The manage list shows it as live.
+  const mine = await organizer.rpc('list_my_organizer_listings', { p_organizer_id: ORGANIZER_ID });
+  assert.equal(mine.error, null);
+  const item = mine.data.find((entry) => entry.listingId === listingId);
+  assert.equal(item.status, 'live');
+  assert.equal(item.title, `Edited Title [${RUN}]`);
+  assert.equal(item.canEdit, true);
+  assert.equal(item.canWithdraw, true);
+
+  // A student is not a member: edit and withdraw are refused.
+  const studentEdit = await updateListing(student, listingId, { ...input, title: `Hijacked [${RUN}]` });
+  assert.equal(studentEdit.ok, false);
+  assert.equal(studentEdit.code, 'not_member');
+  const studentWithdraw = await withdraw(student, listingId);
+  assert.equal(studentWithdraw.ok, false);
+  assert.equal(studentWithdraw.code, 'not_member');
+
+  // The REST table API no longer writes events for organizers.
+  const direct = await organizer.from('events').update({ title: `Direct [${RUN}]` }).eq('id', listingId).select('id');
+  assert.ok(direct.error || direct.data.length === 0, 'a direct table update is denied');
+  const directInsert = await organizer.from('events').insert({
+    organizer_id: ORGANIZER_ID, title: `Direct Draft [${RUN}]`, primary_category_id: categoryIds[0],
+  });
+  assert.ok(directInsert.error, 'a direct table insert is denied');
+  const unchanged = await service.from('events').select('title, status').eq('id', listingId).single();
+  assert.equal(unchanged.data.title, `Edited Title [${RUN}]`);
+  assert.equal(unchanged.data.status, 'published');
+
+  // Withdraw: the slot comes back and students stop seeing it.
+  const withdrawn = await withdraw(organizer, listingId);
+  assert.deepEqual(withdrawn, { ok: true, listingId, remainingThisWeek: WEEKLY_CAP });
+  assert.ok(!(await studentFeedIds(student, RUN)).includes(listingId), 'the feed no longer lists it');
+  const gone = await student.rpc('event_details', { p_event_id: listingId });
+  assert.equal(gone.error, null);
+  assert.equal(gone.data.length, 0, 'Event Details no longer finds it');
+
+  const again = await withdraw(organizer, listingId);
+  assert.deepEqual(again, { ok: true, listingId, remainingThisWeek: WEEKLY_CAP });
+  const afterEdit = await updateListing(organizer, listingId, input);
+  assert.equal(afterEdit.ok, false);
+  assert.equal(afterEdit.code, 'not_editable');
+
+  const listed = await organizer.rpc('list_my_organizer_listings', { p_organizer_id: ORGANIZER_ID });
+  const withdrawnItem = listed.data.find((entry) => entry.listingId === listingId);
+  assert.equal(withdrawnItem.status, 'withdrawn');
+  assert.equal(withdrawnItem.canEdit, false);
+  assert.equal(withdrawnItem.canWithdraw, false);
+
+  const rows = await ledgerRows();
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].counts_toward_cap, false);
+});
+
+test('withdrawing and publishing at the cap never exceed it', async () => {
+  const organizer = await signedIn(ORGANIZER_EMAIL);
+  const categories = await organizer.rpc('listing_categories', {});
+  const categoryIds = [categories.data[0].id];
+
+  for (let round = 0; round < 3; round += 1) {
+    await resetLedger();
+    const live = [];
+    for (let index = 0; index < WEEKLY_CAP; index += 1) {
+      const result = await publish(organizer, eventInput({
+        categoryIds,
+        title: `Cap ${round}-${index}`,
+        location: { venueId: null, streetAddress: `${index + 1} Cap Court, Amherst, MA` },
+      }));
+      assert.equal(result.ok, true, JSON.stringify(result));
+      live.push(result.listingId);
+    }
+
+    // One withdrawal races two publishes, each from its own session.
+    const [withdrawer, firstPublisher, secondPublisher] = await Promise.all([
+      signedIn(ORGANIZER_EMAIL), signedIn(ORGANIZER_EMAIL), signedIn(ORGANIZER_EMAIL),
+    ]);
+    const [withdrawal, ...publishes] = await Promise.all([
+      withdraw(withdrawer, live[0]),
+      ...[firstPublisher, secondPublisher].map((client, index) => publish(client, eventInput({
+        categoryIds,
+        title: `Racer ${round}-${index}`,
+        location: { venueId: null, streetAddress: `${index + 10} Racer Road, Amherst, MA` },
+      }))),
+    ]);
+
+    assert.equal(withdrawal.ok, true, JSON.stringify(withdrawal));
+    const succeeded = publishes.filter((result) => result.ok);
+    const refused = publishes.filter((result) => !result.ok);
+    assert.ok(succeeded.length <= 1, `at most one publish fits: ${JSON.stringify(publishes)}`);
+    assert.ok(refused.every((result) => result.code === 'weekly_cap_reached'), JSON.stringify(refused));
+
+    const rows = await ledgerRows();
+    const counting = rows.filter((row) => row.counts_toward_cap);
+    assert.ok(counting.length <= WEEKLY_CAP, 'live listings never exceed the cap');
+    assert.equal(counting.length, WEEKLY_CAP - 1 + succeeded.length);
+    assert.equal(rows.length, WEEKLY_CAP + succeeded.length);
+    const context = await organizer.rpc('organizer_publishing_context', { p_organizer_id: ORGANIZER_ID });
+    assert.equal(context.data.remainingThisWeek, 1 - succeeded.length);
+  }
+});
+
 /**
  * Holds the organizer's publishing lock on a direct connection, starts `call`
  * (an RPC that queues behind the lock), applies `change` in the holder's
@@ -394,5 +557,54 @@ test('a publish waiting on the organizer lock is refused if access ends meanwhil
     assert.equal(result.code, change.code, change.name);
     assert.equal((await ledgerRows()).length, 0, `${change.name}: no ledger row`);
     assert.equal((await runEvents()).length, 0, `${change.name}: no event`);
+  });
+});
+
+/** Publishes a fresh event for the lock-wait checks and returns its id. */
+async function publishForLockWait(organizer, title) {
+  await resetLedger();
+  const categories = await organizer.rpc('listing_categories', {});
+  const input = eventInput({
+    categoryIds: [categories.data[0].id],
+    title,
+    location: { venueId: null, streetAddress: '4 Queue Street, Amherst, MA' },
+  });
+  const published = await publish(organizer, input);
+  assert.equal(published.ok, true, JSON.stringify(published));
+  return { input, listingId: published.listingId };
+}
+
+async function storedEvent(listingId) {
+  const { data, error } = await service.from('events').select('title, status').eq('id', listingId).single();
+  if (error) throw error;
+  return data;
+}
+
+test('an edit waiting on the organizer lock is refused if access ends meanwhile', async () => {
+  await forEachAccessChange(async (organizer, change, apply) => {
+    const { input, listingId } = await publishForLockWait(organizer, 'Edit While Waiting');
+    const result = await whileCallWaits(
+      () => updateListing(organizer, listingId, { ...input, title: `Edited While Waiting [${RUN}]` }),
+      apply,
+    );
+    assert.equal(result.ok, false, `${change.name}: ${JSON.stringify(result)}`);
+    assert.equal(result.code, change.code, change.name);
+    assert.deepEqual(await storedEvent(listingId), { title: input.title, status: 'published' }, change.name);
+  });
+});
+
+test('a withdrawal waiting on the organizer lock is refused if access ends, but not for the kill switch', async () => {
+  await forEachAccessChange(async (organizer, change, apply) => {
+    const { input, listingId } = await publishForLockWait(organizer, 'Withdraw While Waiting');
+    const result = await whileCallWaits(() => withdraw(organizer, listingId), apply);
+    if (change.code === 'organizer_content_disabled') {
+      // Organizers can always take a listing down, even during the kill switch.
+      assert.equal(result.ok, true, `${change.name}: ${JSON.stringify(result)}`);
+      assert.equal((await storedEvent(listingId)).status, 'withdrawn');
+      return;
+    }
+    assert.equal(result.ok, false, `${change.name}: ${JSON.stringify(result)}`);
+    assert.equal(result.code, change.code, change.name);
+    assert.deepEqual(await storedEvent(listingId), { title: input.title, status: 'published' }, change.name);
   });
 });

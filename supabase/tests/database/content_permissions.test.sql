@@ -54,6 +54,11 @@ insert into organizer_memberships(organizer_id,profile_id,role)
 select id,'41000000-0000-4000-8000-000000000001','manager'
 from organizers where source_type='localist' order by id limit 1;
 
+-- Organizers have no direct write path on events (Task 2.2); a draft for the
+-- read and moderation checks below is a fixture.
+insert into events(organizer_id,title,primary_category_id)
+select '42000000-0000-4000-8000-000000000001','Owned revision',id from categories order by id limit 1;
+
 set local role authenticated;
 set local request.jwt.claim.sub = '41000000-0000-4000-8000-000000000001';
 select lives_ok($$select pg_temp.submit('41000000-0000-4000-8000-000000000001')$$,'applicant submits own application');
@@ -63,9 +68,9 @@ select throws_ok($$select contact_email from organizer_applications$$,'42501',nu
 select throws_ok($$update organizer_applications set status='approved'$$,'42501',null,'applicants cannot approve themselves');
 select is((select count(*) from organizers where source_type='localist'
   and public.can_manage_organizer(id)),0::bigint,'imported organizers never grant editing access');
-select lives_ok($$select pg_temp.draft('42000000-0000-4000-8000-000000000001','Owned draft')$$,'approved member creates draft');
-select lives_ok($$update events set title='Owned revision' where title='Owned draft'$$,'approved member edits own draft');
-select is((select count(*) from events where title='Owned revision'),1::bigint,'own edit persists');
+select throws_ok($$select pg_temp.draft('42000000-0000-4000-8000-000000000001','Owned draft')$$,'42501',null,'approved member cannot insert events directly');
+select throws_ok($$update events set title='Direct edit' where title='Owned revision'$$,'42501',null,'approved member cannot edit events directly');
+select is((select count(*) from events where title='Owned revision'),1::bigint,'the member still reads their own event');
 select throws_ok($$update events set status='published' where title='Owned revision'$$,'42501',null,'membership cannot bypass publishing operation');
 select is((select count(*) from organization_contacts),0::bigint,'owner cannot read private contacts');
 select is((select count(*) from audit_log),0::bigint,'owner cannot read audit');
@@ -83,8 +88,8 @@ update events set status='published' where title='Owned revision';
 select is((select count(*) from events where title='Owned revision'),1::bigint,'test event seeded as published');
 set local role authenticated;
 select is((select count(*) from events where title='Owned revision'),1::bigint,'published organizer event visible to student');
-update events set title='Foreign edit' where title='Owned revision';
-select is((select count(*) from events where title='Owned revision'),1::bigint,'foreign edit changes zero rows');
+select throws_ok($$update events set title='Foreign edit' where title='Owned revision'$$,'42501',null,'another user cannot edit the event directly');
+select is((select count(*) from events where title='Owned revision'),1::bigint,'the event is unchanged');
 
 set local request.jwt.claim.sub = '41000000-0000-4000-8000-000000000003';
 select ok(is_content_reviewer(),'reviewer membership recognized');

@@ -204,6 +204,83 @@ test('event end is optional, needs date and time together, and must be after sta
   assert.equal(ok.submission.input.endsAt, '2026-12-06T01:00:00.000Z');
 });
 
+// --- Editing an event (currentStartsAt) -----------------------------------
+
+test('an edit may keep a past start, but a plain publish may not', () => {
+  // 14:00Z, before `now`; a started event needs a future end.
+  const past = eventDraft({ startDate: '2026-11-20', startTime: '09:00', endDate: '2026-11-20', endTime: '12:00' });
+  assert.match(validateListing(past, now).startsAt, /passed/);
+  const kept = prepareListing(past, ids, now, { currentStartsAt: '2026-11-20T14:00:00Z' });
+  assert.equal(kept.ok, true);
+  assert.equal(kept.submission.input.startsAt, '2026-11-20T14:00:00.000Z');
+});
+
+test('an edit with an unchanged future start, or a new future start, still passes before the event starts', () => {
+  const future = { currentStartsAt: '2026-12-05T23:00:00.000Z' };
+  assert.equal(prepareListing(eventDraft(), ids, now, future).ok, true);
+  assert.equal(prepareListing(eventDraft({ startDate: '2026-12-06' }), ids, now, future).ok, true);
+  const earlier = prepareListing(eventDraft({ startDate: '2026-11-19' }), ids, now, future);
+  assert.match(earlier.errors.startsAt, /passed/);
+});
+
+test('an unchanged start keeps its stored seconds and milliseconds', () => {
+  // The form shows 09:00 for a stored 14:00:37.123Z; leaving it alone must
+  // send the stored instant back, or the server sees a moved start.
+  const running = { currentStartsAt: '2026-11-20T14:00:37.123Z' };
+  const base = { startDate: '2026-11-20', startTime: '09:00', endDate: '2026-11-20', endTime: '12:00' };
+  const kept = prepareListing(eventDraft(base), ids, now, running);
+  assert.equal(kept.ok, true, JSON.stringify(kept));
+  assert.equal(kept.submission.input.startsAt, '2026-11-20T14:00:37.123Z');
+  // A different minute is still a move.
+  const moved = prepareListing(eventDraft({ ...base, startTime: '09:01' }), ids, now, running);
+  assert.equal(moved.errors.startsAt, "This event has started, so its start time can't change.");
+  // Before the start, an unchanged start is sent back exactly as well.
+  const upcoming = prepareListing(eventDraft(), ids, now, { currentStartsAt: '2026-12-05T23:00:05.500Z' });
+  assert.equal(upcoming.submission.input.startsAt, '2026-12-05T23:00:05.500Z');
+});
+
+test('validateListing takes the same edit option as prepareListing', () => {
+  const running = { currentStartsAt: '2026-11-20T14:00:00.000Z' };
+  const draft = eventDraft({ startDate: '2026-11-20', startTime: '09:00', endDate: '2026-11-20', endTime: '12:00' });
+  assert.match(validateListing(draft, now).startsAt, /passed/);
+  assert.equal(validateListing(draft, now, running).startsAt, undefined);
+  assert.deepEqual(validateListing(draft, now, running), {});
+  const moved = validateListing(eventDraft({ startDate: '2026-12-05' }), now, running);
+  assert.equal(moved.startsAt, "This event has started, so its start time can't change.");
+});
+
+test('a running event cannot change its start and needs a future end', () => {
+  const running = { currentStartsAt: '2026-11-20T14:00:00.000Z' };
+  const moved = prepareListing(eventDraft({ startDate: '2026-12-05' }), ids, now, running);
+  assert.equal(moved.errors.startsAt, "This event has started, so its start time can't change.");
+  const movedEarlier = prepareListing(eventDraft({ startDate: '2026-11-19' }), ids, now, running);
+  assert.equal(movedEarlier.errors.startsAt, "This event has started, so its start time can't change.");
+
+  const base = { startDate: '2026-11-20', startTime: '09:00' };
+  const pastEnd = prepareListing(eventDraft({ ...base, endDate: '2026-11-20', endTime: '09:30' }), ids, now, running);
+  assert.equal(pastEnd.errors.endsAt, 'The end must be in the future.');
+  assert.equal(pastEnd.errors.startsAt, undefined);
+  const noEnd = prepareListing(eventDraft(base), ids, now, running);
+  assert.equal(noEnd.errors.endsAt, 'An event that has started needs an end time in the future.');
+  assert.equal(noEnd.errors.startsAt, undefined);
+  assert.equal(
+    validateListing(eventDraft(base), now, running).endsAt,
+    'An event that has started needs an end time in the future.',
+  );
+  // Before the start, or when publishing, the end stays optional.
+  const upcoming = { currentStartsAt: '2026-12-05T23:00:00.000Z' };
+  assert.equal(prepareListing(eventDraft(), ids, now, upcoming).ok, true);
+  const futureEnd = prepareListing(eventDraft({ ...base, endDate: '2026-11-20', endTime: '12:00' }), ids, now, running);
+  assert.equal(futureEnd.ok, true);
+  assert.equal(futureEnd.submission.input.endsAt, '2026-11-20T17:00:00.000Z');
+  assert.equal(prepareListing(eventDraft(base), ids, now, running).ok, false);
+  // End before start still reports the start rule first.
+  const beforeStart = prepareListing(eventDraft({ ...base, endDate: '2026-11-20', endTime: '08:00' }), ids, now, running);
+  assert.equal(beforeStart.errors.endsAt, 'The end must be after the start.');
+  // Without the option, the end of a new event is not checked against now.
+  assert.equal(prepareListing(eventDraft({ endDate: '2026-12-05', endTime: '20:00' }), ids, now).ok, true);
+});
+
 // --- Deal dates -----------------------------------------------------------
 
 test('a valid deal with dates only runs from midnight to 11:59 PM New York time', () => {
@@ -285,6 +362,8 @@ test('every error code has a user-facing message', () => {
     assert.ok(publishErrorMessage(code, { weeklyCap: 3 }).length > 10, code);
   }
   assert.match(publishErrorMessage('weekly_cap_reached', { weeklyCap: 0 }), /paused/);
+  assert.equal(publishErrorMessage('not_found', null), "We couldn't find that listing. It may have been removed.");
+  assert.equal(publishErrorMessage('not_editable', null), "This listing can't be changed anymore.");
 });
 
 test('remainingText shows the weekly allowance', () => {

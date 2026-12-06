@@ -10,18 +10,22 @@
 import type {
   CategoryOption,
   ListingErrorCode,
+  ListingStatus,
+  OrganizerListing,
   PublishDealInput,
   PublishEventInput,
   PublishResult,
   PublishingContext,
+  UpdateEventInput,
   VenueOption,
+  WithdrawListingInput,
 } from '../types/listing';
 import type { RpcCaller } from './eventRepository';
 import type { ListingRepository } from './listingRepository';
 
 export type { RpcCaller };
 
-/** Thrown when a read (categories, venues, publishing context) fails. Publishing never throws. */
+/** Thrown when a read (categories, venues, publishing context, my listings) fails. Publishing never throws. */
 export class ListingQueryError extends Error {
   constructor(message: string) {
     super(message);
@@ -39,6 +43,8 @@ const KNOWN_ERROR_CODES: Record<ListingErrorCode, true> = {
   posting_revoked: true,
   organizer_content_disabled: true,
   not_member: true,
+  not_found: true,
+  not_editable: true,
   network: true,
   unknown: true,
 };
@@ -48,6 +54,7 @@ const isUuid = (value: unknown): value is string => typeof value === 'string' &&
 const isString = (value: unknown): value is string => typeof value === 'string' && value.length > 0;
 const isCount = (value: unknown): value is number =>
   typeof value === 'number' && Number.isInteger(value) && value >= 0;
+const isTimestamp = (value: unknown): value is string => isString(value) && !Number.isNaN(Date.parse(value));
 const asRecord = (value: unknown): Record<string, unknown> | null =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
     ? (value as Record<string, unknown>)
@@ -86,6 +93,66 @@ function toPublishingContext(data: unknown): PublishingContext | null {
   };
   if (r.blockedCode === null || isErrorCode(r.blockedCode)) context.blockedCode = r.blockedCode;
   return context;
+}
+
+const LISTING_STATUSES: Record<ListingStatus, true> = { live: true, withdrawn: true, removed: true, expired: true };
+const MAX_CATEGORIES = 50;
+
+/** One list_my_organizer_listings row, or null when it is malformed. */
+function toOrganizerListing(row: unknown): OrganizerListing | null {
+  const r = asRecord(row);
+  if (!r) return null;
+  const location = asRecord(r.location);
+  if (
+    (r.listingType !== 'event' && r.listingType !== 'deal') ||
+    !isUuid(r.listingId) ||
+    typeof r.status !== 'string' ||
+    !Object.hasOwn(LISTING_STATUSES, r.status) ||
+    !isString(r.title) ||
+    typeof r.description !== 'string' ||
+    !Array.isArray(r.categoryIds) ||
+    r.categoryIds.length > MAX_CATEGORIES ||
+    !r.categoryIds.every(isUuid) ||
+    !isTimestamp(r.startsAt) ||
+    !isTimestamp(r.publishedAt) ||
+    !isTimestamp(r.updatedAt) ||
+    !location ||
+    typeof r.canEdit !== 'boolean' ||
+    typeof r.canWithdraw !== 'boolean' ||
+    !isCount(r.saveCount)
+  ) {
+    return null;
+  }
+  const listing: OrganizerListing = {
+    listingType: r.listingType,
+    listingId: r.listingId,
+    status: r.status as ListingStatus,
+    title: r.title,
+    description: r.description,
+    listingUrl: isString(r.listingUrl) ? r.listingUrl : null,
+    categoryIds: r.categoryIds as string[],
+    startsAt: r.startsAt,
+    endsAt: isTimestamp(r.endsAt) ? r.endsAt : null,
+    location: {
+      venueId: isUuid(location.venueId) ? location.venueId : null,
+      venueName: isString(location.venueName) ? location.venueName : null,
+      streetAddress: isString(location.streetAddress) ? location.streetAddress : null,
+    },
+    publishedAt: r.publishedAt,
+    updatedAt: r.updatedAt,
+    statusChangedAt: isTimestamp(r.statusChangedAt) ? r.statusChangedAt : null,
+    removalReason: isString(r.removalReason) ? r.removalReason : null,
+    canEdit: r.canEdit,
+    canWithdraw: r.canWithdraw,
+    saveCount: r.saveCount,
+  };
+  // Deal-only fields (2.3): keep the ones that look right.
+  if (isTimestamp(r.validFrom)) listing.validFrom = r.validFrom;
+  if (isTimestamp(r.validUntil)) listing.validUntil = r.validUntil;
+  if (typeof r.terms === 'string') listing.terms = r.terms;
+  if (r.eligibilityNote === null || typeof r.eligibilityNote === 'string') listing.eligibilityNote = r.eligibilityNote;
+  if (isUuid(r.categoryId)) listing.categoryId = r.categoryId;
+  return listing;
 }
 
 const failure = (code: ListingErrorCode, message: string): PublishResult => ({ ok: false, code, message });
@@ -133,7 +200,7 @@ export function toPublishResult(
 }
 
 export function createSupabaseListingRepository(rpc: RpcCaller): ListingRepository {
-  async function publish(fn: string, input: PublishEventInput | PublishDealInput): Promise<PublishResult> {
+  async function publish(fn: string, input: PublishEventInput | PublishDealInput | UpdateEventInput | WithdrawListingInput): Promise<PublishResult> {
     try {
       const response = await rpc(fn, { p_input: input });
       const status = (response as { status?: unknown }).status;
@@ -176,5 +243,15 @@ export function createSupabaseListingRepository(rpc: RpcCaller): ListingReposito
 
     publishEvent: (input) => publish('publish_organizer_event', input),
     publishDeal: (input) => publish('publish_organizer_deal', input),
+    updateEvent: (input) => publish('update_organizer_event', input),
+    withdrawListing: (input) => publish('withdraw_organizer_listing', input),
+
+    async listMyListings(organizerId) {
+      const { data, error } = await rpc('list_my_organizer_listings', { p_organizer_id: organizerId });
+      if (error) throw new ListingQueryError(`Could not load your listings: ${error.message}`);
+      if (!Array.isArray(data)) throw new ListingQueryError('Could not load your listings: unexpected response');
+      // Skip a bad row rather than hide every listing.
+      return data.map(toOrganizerListing).filter((l): l is OrganizerListing => l !== null);
+    },
   };
 }

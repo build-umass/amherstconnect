@@ -71,16 +71,6 @@ create function pg_temp.code(p_input jsonb) returns text language sql as $$
   select public.publish_organizer_event(p_input) ->> 'code';
 $$;
 
--- Rows an UPDATE statement affected (run as the calling role, so RLS applies).
-create function pg_temp.rows_updated(p_sql text) returns bigint language plpgsql as $$
-declare n bigint;
-begin
-  execute p_sql;
-  get diagnostics n = row_count;
-  return n;
-end;
-$$;
-
 create function pg_temp.event_of(p_key text) returns uuid language sql security definer as $$
   select event_id from public.organizer_publications where request_key = p_key::uuid;
 $$;
@@ -574,18 +564,18 @@ select is((select count(*) from map_occurrences_in_bounds(42.37, -72.55, 42.40, 
           where event_id = pg_temp.event_of('74000000-0000-4000-8000-000000000001')), 1::bigint,
   'a venue-based event appears on the Map');
 
--- Published events cannot be edited directly through the table API.
+-- Organizers have no direct write path on events at all (Task 2.2).
 select pg_temp.as_user('a0000000-0000-4000-8000-000000000007');
-select is(
-  pg_temp.rows_updated(format($q$update events set title = 'Directly edited' where id = %L$q$,
-    pg_temp.event_of('74000000-0000-4000-8000-000000000001'))),
-  0::bigint, 'an organizer cannot directly update a published event');
+select throws_ok(
+  format($q$update events set title = 'Directly edited' where id = %L$q$,
+    pg_temp.event_of('74000000-0000-4000-8000-000000000001')),
+  '42501', null, 'an organizer cannot directly update a published event');
 select is((select title from events where id = pg_temp.event_of('74000000-0000-4000-8000-000000000001')), 'Poetry Night',
   'the published title is unchanged after the attempted direct update');
-select is(
-  pg_temp.rows_updated(format($q$update events set description = 'Directly unpublished' where id = %L$q$,
-    pg_temp.event_of('74000000-0000-4000-8000-000000000001'))),
-  0::bigint, 'an organizer cannot directly edit the description of a published event either');
+select throws_ok(
+  format($q$update events set description = 'Directly unpublished' where id = %L$q$,
+    pg_temp.event_of('74000000-0000-4000-8000-000000000001')),
+  '42501', null, 'an organizer cannot directly edit the description of a published event either');
 
 -- Replay, validation does not burn the key, street address, cap.
 select pg_temp.as_user('a0000000-0000-4000-8000-000000000007');

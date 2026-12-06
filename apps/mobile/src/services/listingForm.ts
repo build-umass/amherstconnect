@@ -312,6 +312,7 @@ export type ListingSubmission =
 
 export type PreparedListing = { ok: true; submission: ListingSubmission } | { ok: false; errors: FieldErrors };
 
+const MINUTE_MS = 60 * 1000;
 const SKIPPED_TIME = "That time doesn't exist on this date because the clocks change. Choose another time.";
 
 /**
@@ -322,9 +323,18 @@ export function prepareListing(
   draft: ListingDraft,
   ids: { organizerId: string; requestKey: string },
   now: Date,
+  /**
+   * Editing only: the stored start (ISO). Sending it back unchanged is always
+   * allowed, and once it has passed the event is running, so the start can't
+   * change and an end is required and must be in the future (as listing_validate_event).
+   */
+  options: { currentStartsAt?: string } = {},
 ): PreparedListing {
   const errors: FieldErrors = {};
   const zone = LISTING_TIME_ZONE;
+  const currentStart = options.currentStartsAt ? new Date(options.currentStartsAt) : null;
+  const current = currentStart && !Number.isNaN(currentStart.getTime()) ? currentStart.getTime() : null;
+  const started = current !== null && current <= now.getTime();
 
   const title = draft.title.trim();
   if (!title) errors.title = 'Add a title.';
@@ -365,19 +375,29 @@ export function prepareListing(
     } else {
       startsAt = zonedToUtc(draft.startDate, draft.startTime, zone);
       if (!startsAt) errors.startsAt = SKIPPED_TIME;
-      else if (startsAt.getTime() <= now.getTime()) {
+      else if (current !== null && startsAt.getTime() === current - (current % MINUTE_MS)) {
+        // Unchanged: fine, even if it has passed. The form only shows minutes,
+        // so send the stored start back exactly (seconds included) to match it.
+        startsAt = new Date(current);
+      } else if (started) {
+        errors.startsAt = "This event has started, so its start time can't change.";
+      } else if (startsAt.getTime() <= now.getTime()) {
         errors.startsAt = 'That start time has passed. Choose a time in the future.';
       }
     }
 
     let endsAt: Date | null = null;
-    if (draft.endDate || draft.endTime) {
+    if (started && !draft.endDate && !draft.endTime) {
+      // Dropping the end of a started event would end it on the spot.
+      errors.endsAt = 'An event that has started needs an end time in the future.';
+    } else if (draft.endDate || draft.endTime) {
       if (!draft.endDate || !draft.endTime) {
         errors.endsAt = 'Choose both an end date and time, or leave both empty.';
       } else {
         endsAt = zonedToUtc(draft.endDate, draft.endTime, zone);
         if (!endsAt) errors.endsAt = SKIPPED_TIME;
         else if (startsAt && endsAt.getTime() <= startsAt.getTime()) errors.endsAt = 'The end must be after the start.';
+        else if (started && endsAt.getTime() <= now.getTime()) errors.endsAt = 'The end must be in the future.';
       }
     }
 
@@ -444,8 +464,12 @@ export function prepareListing(
   };
 }
 
-export function validateListing(draft: ListingDraft, now: Date): FieldErrors {
-  const result = prepareListing(draft, { organizerId: '', requestKey: '' }, now);
+export function validateListing(
+  draft: ListingDraft,
+  now: Date,
+  options: Parameters<typeof prepareListing>[3] = {},
+): FieldErrors {
+  const result = prepareListing(draft, { organizerId: '', requestKey: '' }, now, options);
   return result.ok ? {} : result.errors;
 }
 
@@ -509,6 +533,10 @@ export function publishErrorMessage(
       return 'Posting is paused for everyone right now. Please try again later.';
     case 'not_member':
       return "Your account isn't a member of this organizer, so you can't post for it.";
+    case 'not_found':
+      return "We couldn't find that listing. It may have been removed.";
+    case 'not_editable':
+      return "This listing can't be changed anymore.";
     case 'network':
       return "Couldn't reach Amherst Connect. Check your connection and try again.";
     default:

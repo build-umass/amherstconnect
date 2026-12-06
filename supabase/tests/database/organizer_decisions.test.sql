@@ -182,10 +182,10 @@ select results_eq(
   $$values ('Alice''s Café'::text, true, 3)$$,
   'my_organizer_access shows the app the user can post, with the cap'
 );
-select lives_ok(
+select throws_ok(
   $$insert into events (organizer_id, title, primary_category_id)
     select (select a.id from alice_org a), 'Latte art night', c.id from categories c order by c.id limit 1$$,
-  'the approved organizer can create a draft event');
+  '42501', null, 'the approved organizer cannot create events directly (publishing goes through the RPC)');
 select is((select weekly_cap from organizer_publishing_settings), 3,
   'the organizer can read their own cap');
 
