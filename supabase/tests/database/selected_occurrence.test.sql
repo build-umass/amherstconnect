@@ -29,7 +29,8 @@ truncate
   public.organizers,
   public.profiles,
   public.organizer_publications,
-  public.app_config;
+  public.app_config,
+  public.deals;
 
 insert into public.categories (id, name, slug) values
   ('00000000-0000-0000-0000-0000000000c1', 'Social & Community', 'social-community'),

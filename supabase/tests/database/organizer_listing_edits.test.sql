@@ -35,6 +35,16 @@ where organizer_id = 'b0000000-0000-4000-8000-000000000099';
 insert into organizer_publishing_settings (organizer_id, weekly_cap, updated_by)
 values ('f3000000-0000-4000-8000-000000000003', 10, 'a0000000-0000-4000-8000-000000000008');
 
+-- Leftovers from earlier local runs (the integration suites commit listings
+-- and deals for Sample Bookshop) would show up in its listing list and skew
+-- the slot counts below. This file runs in a rolled-back transaction, so clear
+-- that organizer's ledger rows, deals and published events here, before any
+-- assertion.
+delete from organizer_publications where organizer_id = 'b0000000-0000-4000-8000-000000000099';
+delete from deals where organizer_id = 'b0000000-0000-4000-8000-000000000099';
+delete from events
+where organizer_id = 'b0000000-0000-4000-8000-000000000099' and source_type = 'amherst_connect';
+
 create function pg_temp.as_user(p_id text) returns void language sql as $$
   select set_config('request.jwt.claim.sub', p_id, true);
 $$;

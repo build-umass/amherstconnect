@@ -11,6 +11,7 @@ import type {
   PublishEventInput,
   PublishResult,
   PublishingContext,
+  UpdateDealInput,
   UpdateEventInput,
   VenueOption,
   WithdrawListingInput,
@@ -23,9 +24,11 @@ export interface ListingRepository {
   publishEvent(input: PublishEventInput): Promise<PublishResult>;
   publishDeal(input: PublishDealInput): Promise<PublishResult>;
   updateEvent(input: UpdateEventInput): Promise<PublishResult>;
+  updateDeal(input: UpdateDealInput): Promise<PublishResult>;
   /**
    * Withdrawing twice is fine. A listing published this week that has not yet
-   * started gives its slot back; otherwise the withdrawal succeeds without one.
+   * started (an event's start, a deal's validFrom) gives its slot back;
+   * otherwise the withdrawal succeeds without one.
    */
   withdrawListing(input: WithdrawListingInput): Promise<PublishResult>;
   listMyListings(organizerId: string): Promise<OrganizerListing[]>;
@@ -180,10 +183,69 @@ export function createFixtureListingRepository(options: FixtureOptions = {}): Fi
     return index < 0 ? FIXTURE_ERRORS.not_found : index;
   }
 
-  /** Has the listing ended? The latest end, or the start when there is none, is in the past (as the server). */
+  /**
+   * Has the listing ended? An event: the end, or the start when there is none,
+   * is in the past. A deal: validUntil is in the past (as the server).
+   */
   function hasEnded(entry: (typeof published)[number]): boolean {
-    const { startsAt, endsAt } = entry.input as PublishEventInput;
-    return Date.parse(endsAt ?? startsAt) <= now().getTime();
+    const end =
+      entry.type === 'deal'
+        ? (entry.input as PublishDealInput).validUntil
+        : ((entry.input as PublishEventInput).endsAt ?? (entry.input as PublishEventInput).startsAt);
+    return Date.parse(end) <= now().getTime();
+  }
+
+  /**
+   * Same rules as the server for a listing that has started: its start (an
+   * event's startsAt, a deal's validFrom) is fixed, and it needs an end in the
+   * future. Null when the edit is fine.
+   */
+  function startedEditErrors(
+    entry: (typeof published)[number],
+    input: UpdateEventInput | UpdateDealInput,
+  ): Partial<Record<string, string>> | null {
+    const moment = now().getTime();
+    const errors: Partial<Record<string, string>> = {};
+    if (entry.type === 'event') {
+      const stored = Date.parse((entry.input as PublishEventInput).startsAt);
+      if (stored > moment) return null;
+      const edit = input as UpdateEventInput;
+      if (Date.parse(edit.startsAt) !== stored) {
+        errors.startsAt = "This event has started, so its start time can't change.";
+      }
+      if (!edit.endsAt) errors.endsAt = 'An event that has started needs an end time in the future.';
+      else if (Date.parse(edit.endsAt) <= moment) errors.endsAt = 'The end must be in the future.';
+    } else {
+      const stored = Date.parse((entry.input as PublishDealInput).validFrom);
+      if (stored > moment) return null;
+      const edit = input as UpdateDealInput;
+      if (Date.parse(edit.validFrom) !== stored) {
+        errors.validFrom = "This deal has started, so its start date can't change.";
+      }
+      if (Date.parse(edit.validUntil) <= moment) {
+        errors.validUntil = 'That end time has passed. Choose a time in the future.';
+      }
+    }
+    return Object.keys(errors).length > 0 ? errors : null;
+  }
+
+  /** Replaces a live listing of `type`; keeps its request key and its slot. */
+  async function update(type: 'event' | 'deal', input: UpdateEventInput | UpdateDealInput): Promise<PublishResult> {
+    await wait();
+    const index = findOwn(input.organizerId, input.listingId, UPDATE_FAILS_ON);
+    if (typeof index !== 'number') return index;
+    const entry = published[index];
+    if (entry.type !== type) return FIXTURE_ERRORS.not_found;
+    if (withdrawn.has(entry.listingId)) return FIXTURE_ERRORS.not_editable;
+    if (hasEnded(entry)) {
+      return { ...FIXTURE_ERRORS.not_editable, message: "This listing has ended, so it can't be edited." };
+    }
+    const fieldErrors = startedEditErrors(entry, input);
+    if (fieldErrors) return { ok: false, code: 'validation', message: 'Some fields need changes.', fieldErrors };
+    const { listingId, ...fields } = input;
+    published[index] = { ...entry, input: { ...fields, requestKey: entry.input.requestKey } as typeof entry.input };
+    times.get(listingId)!.updatedAt = now().toISOString();
+    return { ok: true, listingId, remainingThisWeek: remainingNow() };
   }
 
   function toListing(entry: (typeof published)[number]): OrganizerListing {
@@ -213,7 +275,7 @@ export function createFixtureListingRepository(options: FixtureOptions = {}): Fi
       statusChangedAt: time.withdrawnAt,
       removalReason: null,
       canEdit:
-        isLive && !(entry.type === 'event' && hasEnded(entry)) && !(simulated && UPDATE_BLOCKED_BY.has(simulated)),
+        isLive && !hasEnded(entry) && !(simulated && UPDATE_BLOCKED_BY.has(simulated)),
       canWithdraw: isLive && !(simulated && WITHDRAW_BLOCKED_BY.has(simulated)),
       saveCount: 0,
     };
@@ -250,38 +312,8 @@ export function createFixtureListingRepository(options: FixtureOptions = {}): Fi
     },
     publishEvent: (input) => publish('event', input),
     publishDeal: (input) => publish('deal', input),
-    async updateEvent(input) {
-      await wait();
-      const index = findOwn(input.organizerId, input.listingId, UPDATE_FAILS_ON);
-      if (typeof index !== 'number') return index;
-      const entry = published[index];
-      if (entry.type !== 'event') return FIXTURE_ERRORS.not_found;
-      if (withdrawn.has(entry.listingId)) return FIXTURE_ERRORS.not_editable;
-      if (hasEnded(entry)) {
-        return { ...FIXTURE_ERRORS.not_editable, message: "This listing has ended, so it can't be edited." };
-      }
-      // Same rule as the server: once the event is running its start is fixed
-      // and it needs an end in the future.
-      const storedStart = Date.parse((entry.input as PublishEventInput).startsAt);
-      if (storedStart <= now().getTime()) {
-        const fieldErrors: Partial<Record<string, string>> = {};
-        if (Date.parse(input.startsAt) !== storedStart) {
-          fieldErrors.startsAt = "This event has started, so its start time can't change.";
-        }
-        if (!input.endsAt) {
-          fieldErrors.endsAt = 'An event that has started needs an end time in the future.';
-        } else if (Date.parse(input.endsAt) <= now().getTime()) {
-          fieldErrors.endsAt = 'The end must be in the future.';
-        }
-        if (Object.keys(fieldErrors).length > 0) {
-          return { ok: false, code: 'validation', message: 'Some fields need changes.', fieldErrors };
-        }
-      }
-      const { listingId, ...fields } = input;
-      published[index] = { ...entry, input: { ...fields, requestKey: entry.input.requestKey } };
-      times.get(listingId)!.updatedAt = now().toISOString();
-      return { ok: true, listingId, remainingThisWeek: remainingNow() };
-    },
+    updateEvent: (input) => update('event', input),
+    updateDeal: (input) => update('deal', input),
     async withdrawListing(input) {
       await wait();
       const index = findOwn(input.organizerId, input.listingId, WITHDRAW_FAILS_ON);

@@ -177,6 +177,62 @@ test('updateEvent refuses other organizers, unknown ids, deals and withdrawn lis
   assert.equal((await repo.updateEvent(edit(posted.listingId))).code, 'not_editable');
 });
 
+const dealFields = {
+  organizerId: FIXTURE_ORGANIZER_ID,
+  title: '10% off',
+  description: 'Students save.',
+  listingUrl: null,
+  location: { venueId: FIXTURE_VENUES[5].id, streetAddress: null },
+  categoryId: FIXTURE_CATEGORIES[4].id,
+  validFrom: '2026-12-01T05:00:00.000Z',
+  validUntil: '2026-12-31T05:00:00.000Z',
+  terms: 'Show a student ID.',
+  eligibilityNote: null,
+};
+const dealEdit = (listingId, overrides = {}) => ({ ...dealFields, listingId, ...overrides });
+
+test('updateDeal replaces the stored deal and keeps its request key and slot', async () => {
+  const repo = createFixtureListingRepository({ delayMs: 0, now: NOW });
+  const posted = await repo.publishDeal({ ...dealFields, requestKey: 'd1' });
+  const result = await repo.updateDeal(dealEdit(posted.listingId, { title: 'New title', terms: 'New terms', eligibilityNote: 'Seniors' }));
+  assert.deepEqual(result, { ok: true, listingId: posted.listingId, remainingThisWeek: 1 });
+  assert.equal(repo.published.length, 1);
+  assert.equal(repo.published[0].type, 'deal');
+  assert.equal(repo.published[0].input.title, 'New title');
+  assert.equal(repo.published[0].input.requestKey, 'd1');
+  assert.deepEqual(await repo.publishDeal({ ...dealFields, requestKey: 'd1' }), posted);
+  const [listing] = await repo.listMyListings(FIXTURE_ORGANIZER_ID);
+  assert.equal(listing.title, 'New title');
+  assert.equal(listing.terms, 'New terms');
+  assert.equal(listing.eligibilityNote, 'Seniors');
+  assert.equal(listing.startsAt, listing.validFrom);
+  assert.deepEqual(listing.categoryIds, [listing.categoryId]);
+});
+
+test('updateDeal refuses other organizers, unknown ids, events and withdrawn deals', async () => {
+  const repo = createFixtureListingRepository({ delayMs: 0, now: NOW, remainingThisWeek: 3 });
+  const deal = await repo.publishDeal({ ...dealFields, requestKey: 'd1' });
+  const posted = await repo.publishEvent(event('k1'));
+  assert.equal((await repo.updateDeal(dealEdit(deal.listingId, { organizerId: 'someone-else' }))).code, 'not_member');
+  assert.equal((await repo.updateDeal(dealEdit('f1000000-0000-4000-8000-0000000000ff'))).code, 'not_found');
+  assert.equal((await repo.updateDeal(dealEdit(posted.listingId))).code, 'not_found');
+  await repo.withdrawListing(withdrawal(deal.listingId, { listingType: 'deal' }));
+  assert.equal((await repo.updateDeal(dealEdit(deal.listingId))).code, 'not_editable');
+});
+
+test('a simulated error fails updateDeal without changing anything', async () => {
+  const repo = createFixtureListingRepository({ delayMs: 0, now: NOW });
+  const deal = await repo.publishDeal({ ...dealFields, requestKey: 'd1' });
+  for (const code of ['organizer_content_disabled', 'posting_revoked', 'validation', 'network', 'unknown']) {
+    repo.simulateError(code);
+    assert.equal((await repo.updateDeal(dealEdit(deal.listingId, { title: 'X' }))).code, code);
+  }
+  assert.equal(repo.published[0].input.title, '10% off');
+  // The cap never applies to an edit.
+  repo.simulateError('weekly_cap_reached');
+  assert.equal((await repo.updateDeal(dealEdit(deal.listingId, { title: 'Y' }))).ok, true);
+});
+
 test('withdrawListing gives the slot back once and is safe to repeat', async () => {
   const repo = createFixtureListingRepository({ delayMs: 0, now: NOW });
   const posted = await repo.publishEvent(event('k1'));
@@ -423,6 +479,23 @@ test('an ended event cannot be edited and is listed with canEdit false', async (
   assert.equal((await repo.updateEvent(edit(withEnd.listingId))).code, 'not_editable');
 });
 
+test('an ended deal cannot be edited and is listed with canEdit false', async () => {
+  let clock = new Date('2026-12-01T15:00:00.000Z');
+  const repo = createFixtureListingRepository({ delayMs: 0, now: () => clock });
+  const live = { validFrom: '2026-12-01T05:00:00.000Z', validUntil: '2026-12-03T05:00:00.000Z' };
+  const deal = await repo.publishDeal({ ...dealFields, requestKey: 'd1', ...live });
+  assert.equal((await repo.listMyListings(FIXTURE_ORGANIZER_ID))[0].canEdit, true);
+  assert.equal((await repo.updateDeal(dealEdit(deal.listingId, live))).ok, true);
+
+  clock = new Date('2026-12-03T05:00:00.000Z'); // validUntil has been reached
+  const result = await repo.updateDeal(dealEdit(deal.listingId, live));
+  assert.equal(result.code, 'not_editable');
+  assert.equal(result.message, "This listing has ended, so it can't be edited.");
+  const [listed] = await repo.listMyListings(FIXTURE_ORGANIZER_ID);
+  assert.equal(listed.canEdit, false);
+  assert.equal(listed.canWithdraw, true);
+});
+
 test('a running event keeps its start and needs a future end, as on the server', async () => {
   let clock = new Date('2026-12-01T15:00:00.000Z');
   const repo = createFixtureListingRepository({ delayMs: 0, now: () => clock });
@@ -446,4 +519,21 @@ test('a running event keeps its start and needs a future end, as on the server',
 
   const extended = await repo.updateEvent(edit(posted.listingId, { startsAt: start, endsAt: '2026-12-02T20:00:00.000Z' }));
   assert.equal(extended.code, 'not_editable', 'withdrawn by now');
+});
+
+test('a running deal keeps its validFrom and needs a future validUntil, as on the server', async () => {
+  let clock = new Date('2026-12-01T15:00:00.000Z');
+  const repo = createFixtureListingRepository({ delayMs: 0, now: () => clock });
+  const live = { validFrom: '2026-12-01T05:00:00.000Z', validUntil: '2026-12-05T05:00:00.000Z' };
+  const deal = await repo.publishDeal({ ...dealFields, requestKey: 'd1', ...live });
+
+  const moved = await repo.updateDeal(dealEdit(deal.listingId, { ...live, validFrom: '2026-12-02T05:00:00.000Z' }));
+  assert.equal(moved.code, 'validation');
+  assert.equal(moved.fieldErrors.validFrom, "This deal has started, so its start date can't change.");
+  const pastEnd = await repo.updateDeal(dealEdit(deal.listingId, { ...live, validUntil: '2026-12-01T10:00:00.000Z' }));
+  assert.equal(pastEnd.fieldErrors.validUntil, 'That end time has passed. Choose a time in the future.');
+  assert.equal(repo.published[0].input.validFrom, live.validFrom, 'refused edits change nothing');
+
+  const extended = await repo.updateDeal(dealEdit(deal.listingId, { ...live, validUntil: '2026-12-09T05:00:00.000Z' }));
+  assert.equal(extended.ok, true, JSON.stringify(extended));
 });

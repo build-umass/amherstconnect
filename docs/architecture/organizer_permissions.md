@@ -45,15 +45,29 @@ separately authorized rollout. AC-101 is additive to that history.
   slot, so no cap; `withdraw_organizer_listing` checks neither, but a revoked
   organizer is refused. Withdrawing returns the slot only for a listing
   published this week and not yet started.
-  `list_my_organizer_listings` reads the organizer's own listings. See
-  `docs/architecture/organizer_publishing_api.md`. Deals are described there as
-  a draft that is not built yet.
+  `list_my_organizer_listings` reads the organizer's own listings. Deals
+  follow the same membership rules as events: the same current membership,
+  approved and active organizer and no posting revocation, through
+  `publish_organizer_deal` (kill switch and cap), `update_organizer_deal`
+  (kill switch, no cap) and `withdraw_organizer_listing` (neither), and
+  `authenticated` has only SELECT on `deals`. See `docs/architecture/organizer_publishing_api.md`.
   The publishing task must publish events and create occurrences through the
-  shared-cap transaction. Reviewers can archive a published organizer event
-  with `remove_organizer_event(p_event_id)`. Students cannot read events
-  belonging to revoked organizers. Localist imports retain their existing paths.
+  shared-cap transaction. Reviewers remove a published organizer event or deal
+  with `reviewer_remove_listing(p_listing_type, p_listing_id, p_reason)`
+  (status `removed`, with a reason the organizer can read), or all of an
+  organizer's live listings with `reviewer_remove_organizer_listings`, which
+  does not revoke posting access. `remove_organizer_event(p_event_id)` still
+  works and now also sets `removed` (it used to set `archived`) with the
+  reason `Removed by a reviewer.`, and its audit row is `listing_removed`
+  instead of the generic `event_update`. See
+  `docs/architecture/listing_moderation_api.md`. Students cannot read events or
+  deals belonging to revoked organizers, and with the kill switch off they
+  cannot read any organizer event or deal. Localist imports retain their
+  existing paths.
 - Database triggers append to `audit_log` for application status changes,
-  organizer revocation and managed event changes. Reviewers can read it.
+  organizer revocation and managed event changes; the listing RPCs add their own
+  rows (`listing_published`, `listing_updated`, `listing_withdrawn`,
+  `listing_removed`, `listing_expired` and others). Reviewers can read it.
   Application roles cannot write, edit or delete entries. Historical identifiers
   are retained in the audit even if the subject is later removed.
 
@@ -61,4 +75,4 @@ The old listing-submission RPCs are removed. The old queue is removed from the
 public API and retained in an inaccessible archive schema so the migration can
 preserve records without continuing per-listing approval. Historical migration
 files remain unchanged for replay. Deals, cap enforcement and portal changes are
-outside AC-101.
+outside AC-101 (see the publishing and moderation docs above).

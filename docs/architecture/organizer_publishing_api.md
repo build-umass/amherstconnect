@@ -1,41 +1,58 @@
-# Organizer publishing API (Tasks 2.1 and 2.2)
+# Organizer publishing API (Tasks 2.1, 2.2 and 2.3)
 
 Contract for the New listing form (Tasks 4.2 and 4.3), the organizer manage
-screen and the reviewer portal (Task 5.3). Migrations:
-`202611300001_organizer_publishing_foundation.sql` (2.1) and
-`202612010001_organizer_listing_edits.sql` (2.2).
+screen, the Deals tab (Task 4.3) and the reviewer portal (Task 5.3). Migrations:
+`202611300001_organizer_publishing_foundation.sql` (2.1),
+`202612010001_organizer_listing_edits.sql` (2.2) and
+`202612020001_deals_moderation_expiry.sql` (2.3).
 Client code: `apps/mobile/src/services/supabaseListingRepository.ts`,
+`apps/mobile/src/services/supabaseDealRepository.ts`,
 `apps/mobile/src/services/listingForm.ts`, `apps/mobile/src/types/listing.ts`.
 Builds on the applications and decisions in `organizer_applications_api.md`
-and the membership model in `organizer_permissions.md`.
+and the membership model in `organizer_permissions.md`. The reviewer side
+(removal, weekly cap, app config, activity) is in `listing_moderation_api.md`.
 
-Listings are written only through SECURITY DEFINER functions that check
-everything first, then write in one transaction: `publish_organizer_event`
-(2.1), and `update_organizer_event` and `withdraw_organizer_listing` (2.2).
-Organizers have no direct write path to `events` (see Direct writes below), so
-the table API cannot bypass validation, the weekly cap, the kill switch or the
-audit trail. `list_my_organizer_listings` (2.2) reads the organizer's own
-listings for the manage screen.
+Listings (events and deals) are written only through SECURITY DEFINER functions
+that check everything first, then write in one transaction:
+`publish_organizer_event` (2.1), `update_organizer_event` and
+`withdraw_organizer_listing` (2.2), and `publish_organizer_deal` and
+`update_organizer_deal` (2.3; `withdraw_organizer_listing` now covers deals).
+Organizers have no direct write path to `events` or `deals` (see Direct writes
+below), so the table API cannot bypass validation, the weekly cap, the kill
+switch or the audit trail. `list_my_organizer_listings` reads the organizer's
+own events and deals for the manage screen. Students read live deals through
+`deal_feed` and `deal_details` (see Student deal reads).
 
 All operations need a signed-in Supabase user unless noted.
 
 ## Lifecycle
 
-| Status | Meaning | In 2.1 / 2.2 |
-|---|---|---|
-| Live (`published`) | Published, visible to students. Shown as `live` by `list_my_organizer_listings` | Implemented |
-| Withdrawn (`withdrawn`) | Organizer took it down (`withdraw_organizer_listing`) | Implemented (2.2) |
-| Removed (`removed`) | A reviewer removed it | Status value exists (2.2). Until 2.3, `remove_organizer_event` (AC-101) still writes `archived`, so nothing writes `removed` yet (see Known gaps) |
-| Expired (`expired`) | Past its end | Status value exists (2.2); nothing sets it yet |
+Events and deals share the same four statuses (`events.status`,
+`deals.status`).
 
-Publishing creates an `events` row with `status = 'published'`. Only a
-withdrawal of a listing published this week that has not yet started gives the slot back; removal and expiry never do
-(see the week and cap section).
+| Status | Meaning | Set by | State |
+|---|---|---|---|
+| Live (`published`) | Published, visible to students (see Kill switch and visibility for when it is hidden). Shown as `live` by `list_my_organizer_listings` | `publish_organizer_event`, `publish_organizer_deal` | Implemented |
+| Withdrawn (`withdrawn`) | Organizer took it down | The organizer, with `withdraw_organizer_listing` | Implemented |
+| Removed (`removed`) | A reviewer took it down, with a reason the organizer can read (`removalReason`) | A reviewer: `reviewer_remove_listing`, `reviewer_remove_organizer_listings`, `remove_organizer_event` | Implemented |
+| Expired (`expired`) | The listing has ended | The system: the `expire_organizer_listings` job (see Expiry) | Implemented |
 
-`withdrawn`, `removed` and `expired` are real `events.status` values (2.2).
-Every student read path allows an explicit list of statuses, so these three are
-hidden from students without changing those policies. Listings of a revoked
-organizer are hidden from students by `organizer_event_visibility` (AC-101).
+Publishing creates an `events` row (or a `deals` row) with
+`status = 'published'`. Only a withdrawal of a listing published this week that has
+not yet started gives the slot back; removal and expiry never do (see the week
+and cap section).
+
+Only a `published` listing can change status. A withdrawn listing stays
+withdrawn if its time runs out, and a removed listing cannot be withdrawn.
+
+`withdrawn`, `removed` and `expired` are real status values. Every student read
+path allows an explicit list of statuses (events) or only `published` (deals),
+so these three are hidden from students. Events that a reviewer removed
+through `remove_organizer_event` before 2.3 were `archived`; the 2.3 migration
+converts them to `removed` (reason `Removed by a reviewer.`, `status_changed_at`
+set to the event's last update), so they show up in `list_my_organizer_listings`
+and the reviewer list like any other removal. Localist events that were archived
+are not touched.
 
 ## Direct writes are closed (2.2)
 
@@ -51,6 +68,12 @@ Since 2.2 the `authenticated` role has no direct INSERT or UPDATE on `events`:
 Task 2.1 had already narrowed `organizer_event_update` to drafts. There is no
 direct write path left for drafts or published listings, so every write goes
 through the RPCs in this document.
+
+`public.deals` (2.3) never had one: `authenticated` has SELECT only and no
+INSERT, UPDATE or DELETE, `anon` has nothing, and the SELECT policies let
+students see only live deals (see Student deal reads). Members read their own
+deals through `list_my_organizer_listings`, and reviewers through
+`reviewer_list_listings`.
 
 ## Calling it (supabase-js)
 
@@ -158,10 +181,12 @@ section below.
 | Failure | `{ "ok": false, "code": text, "message": text }`, plus `"fieldErrors": { field: text }` for `validation` when there are field errors |
 
 `fieldErrors` keys are input field names (`title`, `description`,
-`listingUrl`, `location`, `categoryIds`, `startsAt`, `endsAt`).
+`listingUrl`, `location`, `categoryIds`, `startsAt`, `endsAt`; for deals
+`categoryId`, `validFrom`, `validUntil`, `terms`, `eligibilityNote`).
 
-`update_organizer_event` and `withdraw_organizer_listing` use the same return
-shape.
+`update_organizer_event`, `publish_organizer_deal`, `update_organizer_deal` and
+`withdraw_organizer_listing` use the same return shape. For a deal,
+`listingId` is `deals.id`.
 
 ## Error codes
 
@@ -196,14 +221,20 @@ Read helpers raise errors instead of returning codes: `listing_categories`,
 `list_my_organizer_listings` return a Postgres error, which the repository
 turns into `ListingQueryError`.
 
-Codes used by the edit and withdraw functions (2.2). The authorization checks
-(the same as publish checks 1-7, with the kill switch check left out for
-withdrawing) come first. The messages are the SQL strings:
+Codes used by the edit and withdraw functions (2.2, deals in 2.3). The
+authorization checks (the same as publish checks 1-7, with the kill switch
+check left out for withdrawing) come first. The messages are the SQL strings:
 
 | `code` | When | `message` |
 |---|---|---|
-| `not_found` | No such event, not this organizer's, not organizer-owned (Localist events), no occurrence (edit only), or a deal (withdraw only, until 2.3) | `We couldn't find that listing.` |
-| `not_editable` | Edit: status is not `published`, or the listing has ended. Withdraw: status is `removed`, `expired` or another non-live status | Edit: `This listing can't be edited because it is withdrawn.` (or `removed`, `expired`), `... because it is not live.` for any other status, or `This listing has ended, so it can't be edited.` Withdraw: `This listing can't be withdrawn because it is removed.` (or `expired`), `... because it is not live.` |
+| `not_found` | No such event or deal, not this organizer's, not organizer-owned (Localist events), or no occurrence (event edit only) | `We couldn't find that listing.` |
+| `not_editable` | Edit: status is not `published`, or the listing has ended (an event's latest `coalesce(ends_at, starts_at)`, a deal's `valid_until`, is at or before now). Withdraw: status is `removed`, `expired` or another non-live status | Edit: `This listing can't be edited because it is withdrawn.` (or `removed`, `expired`), `... because it is not live.` for any other status, or `This listing has ended, so it can't be edited.` Withdraw: `This listing can't be withdrawn because it is removed.` (or `expired`), `... because it is not live.` |
+
+Publishing, editing and withdrawing raise a Postgres error `25001`
+(`publish_organizer_deal requires READ COMMITTED isolation`, and the same for
+the other functions) when called inside a stricter transaction. The per-organizer
+lock only orders the cap check under READ COMMITTED, which is what PostgREST
+uses, so supabase-js calls never hit it.
 
 The `TypeScript` `ListingErrorCode` union includes both `not_found` and
 `not_editable`.
@@ -227,8 +258,171 @@ fields.
 | `endsAt` | Optional. Must be a valid time after `startsAt` (`The end must be after the start.`). At most 30 days after start (`Keep the event to 30 days or fewer.`) | Both or neither (`Choose both an end date and time, or leave both empty.`). After start | **Server-only extra**: 30-day limit |
 | `timezone` | Must be `America/New_York`. Only reported when there are no field errors: `Only America/New_York is supported.`, no `fieldErrors` | Always sent as `America/New_York` | Server-only |
 
-Deal fields (`validFrom`, `validUntil`, `terms`, `eligibilityNote`) are in the
-draft section below, not yet implemented.
+Deal fields are in the next section.
+
+## Validation: deals (2.3)
+
+A deal uses one shared helper, `listing_validate_deal`, for publishing and
+editing. Title, description, link and location follow the event rules exactly
+(same messages, same limits, same server-only rejections for `listingUrl`;
+`location.streetAddress` is also limited to 300 characters). A deal has no
+`timezone` input: one in the request is ignored, and deals are always
+`America/New_York`. `fieldErrors` keys are the input names below; the client
+form maps `categoryId` onto its category picker (`categoryIds`).
+
+| Field | Server rule and message | Client rule (`listingForm.ts`) | Notes |
+|---|---|---|---|
+| `title`, `description`, `listingUrl`, `location` | As for events | Same as for events | Match |
+| `categoryId` | One listing-selectable category UUID. `Choose a category.` when missing or blank; `Choose from the listed categories.` when not a UUID, unknown or not selectable | At least one picked; a deal keeps the first. `Choose a category.` | Client sends `categoryId` = first picked category |
+| `validFrom` | Required timestamp (`Z` or an offset). `Choose a start date.` when missing or unparseable. Not before the start of today in New York minus 5 minutes: `The deal can't start before today.` Less than 400 days out: `Choose a start within the next year.` | Date required (`Choose a start date.`), not before today in New York (`The deal can't start before today.`). Time optional, default 00:00 | **Server-only extra**: 400-day limit and the 5-minute grace |
+| `validUntil` | Required (`Choose an end date.`). After `validFrom` (`The end must be after the start.`). In the future (`That end time has passed. Choose a time in the future.`). At most 366 days after `validFrom` (`Keep the deal to one year or less.`) | Date required (`Choose an end date.`), time optional, default 23:59. After the start. In the future (same message) | **Server-only extra**: 366-day limit. The after-start and 366-day checks need a valid `validFrom` |
+| `terms` | Required, ≤ 1,000. `Add the deal terms.` / `Keep the terms to 1,000 characters or fewer.` | Required (`Add the deal terms.`) | **Server-only extra**: 1,000-character limit |
+| `eligibilityNote` | Optional; null or blank is stored as null. ≤ 300: `Keep the eligibility note to 300 characters or fewer.` A non-string value gets the same message | Optional; blank becomes null | **Server-only extra**: 300-character limit |
+
+Times are compared as instants. Only the checks that need a valid value run:
+for example, an unparseable `validFrom` gives only `Choose a start date.`.
+
+**Editing a deal in the form (for 4.3).** Pass the stored start through the same
+option as for events: `prepareListing(draft, ids, now, { currentStartsAt })`,
+where `currentStartsAt` is the deal's stored `validFrom` (ISO) and, for an event,
+its `startsAt`. For a deal:
+
+- A `validFrom` equal to it (as an instant) is accepted, even when it is before
+  today, so a running deal can be edited without touching its start. The
+  `validUntil` rules are unchanged (it must still be in the future).
+- If the stored start is already at or before now and the form's `validFrom`
+  differs, the field error is `This deal has started, so its start date can't
+  change.` (the server's text).
+- Otherwise the normal start rule applies. Without the option nothing changes.
+
+### `PublishDealInput` → columns
+
+| Input field | Column |
+|---|---|
+| `organizerId` | `deals.organizer_id`, `organizer_publications.organizer_id` |
+| `requestKey` | `organizer_publications.request_key` (not stored on `deals`) |
+| `title`, `description` | `deals.title`, `deals.description` (trimmed) |
+| `listingUrl` | `deals.listing_url` (null when blank) |
+| `location.venueId` | `deals.venue_id`, `street_address` null |
+| `location.streetAddress` | `deals.street_address` (trimmed), `venue_id` null |
+| `categoryId` | `deals.category_id` |
+| `validFrom`, `validUntil` | `deals.valid_from`, `deals.valid_until` |
+| `terms` | `deals.terms` (trimmed) |
+| `eligibilityNote` | `deals.eligibility_note` (null when blank) |
+
+Set by the server: `deals.status = 'published'`, `timezone` default
+`America/New_York`, `created_by` and `updated_by` = the caller;
+`organizer_publications.listing_type = 'deal'`, `deal_id`, `week_start`,
+`published_by`, `counts_toward_cap = true`; one `audit_log` row with action
+`listing_published`, `deal_id` set and `details`
+`{ listingType: 'deal', requestKey, weekStart, title }`.
+
+## Publish a deal (2.3)
+
+```ts
+const { data } = await supabase.rpc('publish_organizer_deal', {
+  p_input: {
+    organizerId: 'b0000000-0000-4000-8000-000000000099',
+    requestKey: crypto.randomUUID(),
+    title: '10% off for students',
+    description: 'Show your student ID at the till.',
+    listingUrl: null,
+    location: { venueId: null, streetAddress: '3 Main St' },
+    categoryId: 'd0000000-0000-4000-8000-000000000002',
+    validFrom: '2026-12-05T05:00:00.000Z', // midnight New York
+    validUntil: '2026-12-31T04:59:00.000Z',
+    terms: 'One use per student. Not valid with other offers.',
+    eligibilityNote: 'UMass students with a valid ID',
+  },
+});
+// { ok: true, listingId, remainingThisWeek } or { ok: false, code, message, fieldErrors? }
+```
+
+Same flow, result shape and error codes as `publish_organizer_event`, in this
+order (first failure returned, nothing written):
+
+| # | `code` | When | `message` |
+|---|---|---|---|
+| 1 | `validation` | Input is not a JSON object | `Send the listing as a JSON object.` |
+| 2 | `validation` | `organizerId` or `requestKey` is not a UUID | `organizerId and requestKey must be UUIDs` |
+| 3-7 | `not_member` / `organizer_content_disabled` / `posting_revoked` | Same authorization as publish checks 3-7, kill switch included | As in the error code table |
+| 8 | (replay) | `requestKey` already used by this organizer for a deal | Success with the original `listingId` |
+| 8 | `validation` | `requestKey` already used for an event | `requestKey was already used for a different listing` |
+| 8 | `validation` | `requestKey` used for a deal that no longer exists | `requestKey was already used for a listing that no longer exists` |
+| 9 | `validation` | Any field fails (see the deal table) | `Some fields need changes.` plus `fieldErrors` |
+| 10 | `weekly_cap_reached` | Cap used up this week | As in the error code table |
+
+A deal takes one slot of the organizer's weekly cap, **shared with events**: a
+cap of 3 allows any mix of three events and deals a week. Withdrawing a deal
+published this week gives its slot back; removal and expiry never do.
+
+## Update a deal (2.3)
+
+```ts
+const { data } = await supabase.rpc('update_organizer_deal', {
+  p_input: {
+    organizerId: 'b0000000-0000-4000-8000-000000000099',
+    listingId: '<deals.id returned by publish>',
+    title: '10% off for students',
+    description: 'Show your student ID at the till.',
+    listingUrl: null,
+    location: { venueId: null, streetAddress: '3 Main St' },
+    categoryId: 'd0000000-0000-4000-8000-000000000002',
+    validFrom: '2026-12-05T05:00:00.000Z',
+    validUntil: '2027-01-15T04:59:00.000Z',
+    terms: 'One use per student. Not valid with other offers.',
+    eligibilityNote: null,
+  },
+});
+```
+
+Input is `PublishDealInput` minus `requestKey`, plus `listingId` (`UpdateDealInput`
+in `listing.ts`). A `requestKey` sent by mistake is ignored. Check order (first
+failure returned, nothing written):
+
+| # | `code` | When | `message` |
+|---|---|---|---|
+| 1 | `validation` | Input is not a JSON object | `Send the listing as a JSON object.` |
+| 2 | `validation` | `organizerId` or `listingId` is not a UUID | `organizerId and listingId must be UUIDs` |
+| 3-7 | `not_member` / `organizer_content_disabled` / `posting_revoked` | Same authorization as publish checks 3-7, kill switch included | As in the error code table |
+| 8 | `not_found` | No such deal, or not this organizer's | `We couldn't find that listing.` |
+| 9 | `not_editable` | Status is not `published` | See the codes table above |
+| 10 | `not_editable` | The deal has ended: stored `valid_until` is at or before now | `This listing has ended, so it can't be edited.` |
+| 11 | `validation` | Any field fails | `Some fields need changes.` plus `fieldErrors` |
+| 12 | (no-op) | Nothing differs from the stored deal | Success, nothing written |
+
+Edit rules mirror events:
+
+- **Live only**, and everything is editable while live: `title`,
+  `description`, `listingUrl`, `location`, `categoryId`, `validFrom`,
+  `validUntil`, `terms`, `eligibilityNote`.
+- **Ended deals are not editable.** A `published` deal whose `valid_until` is
+  at or before now (the test the expiry job uses) returns `not_editable`
+  even if the job has not marked it expired yet. Withdrawing it is still
+  allowed until the job runs.
+- **Only own rows are locked.** The row lock is taken only on a deal of this
+  organizer, so another organizer's deal is never locked (it returns
+  `not_found`). Withdraw does the same for events and deals.
+- **Before the start** (stored `valid_from` is in the future), the rules are
+  the same as publishing. Sending back the stored `validFrom` unchanged is
+  always accepted by the "not before today" check.
+- **Once the deal is active** (stored `valid_from` is at or before now),
+  `validFrom` is locked:
+  - `validFrom` must equal the stored value, otherwise field error
+    `This deal has started, so its start date can't change.`;
+  - the "not before today" and 400-day checks are skipped;
+  - `validUntil` must still be in the future
+    (`That end time has passed. Choose a time in the future.`), after the start
+    and within 366 days of it, so an active deal can be extended or shortened
+    but not moved into the past.
+- **No slot is used** and `remainingThisWeek` is the current value.
+- **No-op update writes nothing**, not even an audit row, and still returns
+  `{ ok: true, ... }`.
+- **Audit**: a change writes one `audit_log` row with action `listing_updated`,
+  `deal_id` set and `details` `{ listingType: 'deal', title, changedFields }`.
+  `changedFields` names, in this order: `title`, `description`, `listingUrl`,
+  `location`, `categoryId`, `validFrom`, `validUntil`, `terms`,
+  `eligibilityNote`. Only the changed ones appear.
 
 ## Update an event (2.2)
 
@@ -324,8 +518,8 @@ Edit rules:
 const { data } = await supabase.rpc('withdraw_organizer_listing', {
   p_input: {
     organizerId: 'b0000000-0000-4000-8000-000000000099',
-    listingType: 'event', // 'event' | 'deal'; deals arrive in 2.3
-    listingId: '<events.id>',
+    listingType: 'event', // 'event' | 'deal'
+    listingId: '<events.id, or deals.id for a deal>',
   },
 });
 // { ok: true, listingId, remainingThisWeek } or { ok: false, code, message }
@@ -339,10 +533,9 @@ Check order (first failure returned, nothing written):
 | 2 | `validation` | `organizerId` or `listingId` is not a UUID | `organizerId and listingId must be UUIDs` |
 | 3 | `validation` | `listingType` is missing or not `event` or `deal` | `listingType must be event or deal` |
 | 4 | `not_member` / `posting_revoked` | Same authorization as publish checks 3-7, **without** the kill switch | As in the error code table |
-| 5 | `not_found` | `listingType` is `deal` (until 2.3) | `We couldn't find that listing.` |
-| 6 | `not_found` | No such event, not this organizer's, or not organizer-owned | `We couldn't find that listing.` |
-| 7 | (idempotent) | Already `withdrawn` | Success, nothing written |
-| 8 | `not_editable` | Status is `removed`, `expired` or another non-live status | See the codes table above |
+| 5 | `not_found` | No such event or deal of that type, not this organizer's, or (events) not organizer-owned | `We couldn't find that listing.` |
+| 6 | (idempotent) | Already `withdrawn` | Success, nothing written |
+| 7 | `not_editable` | Status is `removed`, `expired` or another non-live status | See the codes table above |
 
 - **The kill switch does not block withdrawing.** Organizers can always take a
   listing down while it is on.
@@ -350,19 +543,21 @@ Check order (first failure returned, nothing written):
   `posting_revoked`, even for a listing that is already withdrawn.
 - **Idempotent.** Withdrawing an already-withdrawn listing returns `ok` with
   the current `remainingThisWeek` and writes nothing.
-- **Effects** of a first withdrawal: `events.status = 'withdrawn'`,
-  `status_changed_at` and `status_changed_by` set, `status_reason` cleared.
+- **Effects** of a first withdrawal: `events.status` (or `deals.status`) =
+  `'withdrawn'`, `status_changed_at` and `status_changed_by` set,
+  `status_reason` cleared.
 - **Slot.** The slot comes back only if the listing was published this week
-  and has not yet started: its `organizer_publications` row has
-  `counts_toward_cap` set and `week_start` equal to the current week, and the
-  earliest `event_occurrences.starts_at` of the event is later than now. Then
+  and has not yet started: its `organizer_publications` row (found by
+  `event_id` or `deal_id`) has `counts_toward_cap` set and `week_start` equal
+  to the current week, and the listing's start is later than now (an event: the
+  earliest `event_occurrences.starts_at`; a deal: `valid_from`). Then
   `counts_toward_cap` becomes false and `released_at` is set. A listing from an
   earlier week, or one that has already started, can still be withdrawn but
   gives nothing back (`slotRestored` is false). Removal and expiry never give a
   slot back.
-- **Audit**: one `audit_log` row with action `listing_withdrawn` and `details`
-  `{ listingType: 'event', title, slotRestored }`, where `slotRestored` is true
-  only when a slot was released.
+- **Audit**: one `audit_log` row with action `listing_withdrawn`, `event_id` or
+  `deal_id` set, and `details` `{ listingType, title, slotRestored }` (`event`
+  or `deal`), where `slotRestored` is true only when a slot was released.
 
 ## My listings (2.2)
 
@@ -379,57 +574,77 @@ signed-out caller, or a user with no current membership, gets a Postgres error
 raised by the function with `code` `42501` and `message` `not_member`. It is
 not returned as data.
 
-Only the organizer's own events with `source_type = 'amherst_connect'` and
-status `published`, `withdrawn`, `removed` or `expired` are listed (drafts and
-other statuses are left out). Order: live first, then start time newest first
-(nulls last), then `id`.
+The organizer's own events (`source_type = 'amherst_connect'`, status
+`published`, `withdrawn`, `removed` or `expired`; drafts and other statuses are
+left out) and all of its deals are listed together. Order: live first, then
+start newest first (an event's `startsAt`, a deal's `validFrom`; nulls last),
+then `id`. At most 200 items in all.
 
 Item shape (one object per listing):
 
 | Key | Type | Meaning |
 |---|---|---|
-| `listingType` | `'event'` | Always `event` until 2.3 |
-| `listingId` | uuid | `events.id` |
+| `listingType` | `'event' \| 'deal'` | |
+| `listingId` | uuid | `events.id` or `deals.id` |
 | `status` | `'live' \| 'withdrawn' \| 'removed' \| 'expired'` | `events.status` `published` is shown as `live`; the others are shown as they are |
 | `title` | text | `events.title` |
 | `description` | text | `events.description` |
-| `listingUrl` | text or null | `events.source_url` |
-| `categoryIds` | uuid[] | Primary category first, then the rest in stored order |
-| `startsAt` | timestamptz | Start of the earliest occurrence |
-| `endsAt` | timestamptz or null | End of the earliest occurrence |
-| `location` | object | `{ venueId, venueName, streetAddress }`. `venueName` comes from the venue; `streetAddress` is `event_occurrences.location_name` |
-| `publishedAt` | timestamptz | `organizer_publications.published_at`, or `events.created_at` when there is no ledger row |
-| `updatedAt` | timestamptz | `events.updated_at` |
-| `statusChangedAt` | timestamptz or null | `events.status_changed_at`; null until the status changes |
-| `removalReason` | text or null | `events.status_reason`, only when `status` is `removed`; otherwise null |
-| `canEdit` | boolean | Status is `published`, the listing has not ended (latest `coalesce(ends_at, starts_at)` is in the future), the caller can manage the organizer, and the kill switch is on |
+| `listingUrl` | text or null | `events.source_url`, or `deals.listing_url` |
+| `categoryIds` | uuid[] | Primary category first, then the rest in stored order. A deal: `[categoryId]` |
+| `startsAt` | timestamptz | Start of the earliest occurrence. A deal: `validFrom` |
+| `endsAt` | timestamptz or null | End of the earliest occurrence. A deal: `validUntil` |
+| `location` | object | `{ venueId, venueName, streetAddress }`. `venueName` comes from the venue; `streetAddress` is `event_occurrences.location_name` (a deal: `deals.street_address`) |
+| `publishedAt` | timestamptz | `organizer_publications.published_at`, or the row's `created_at` when there is no ledger row |
+| `updatedAt` | timestamptz | `events.updated_at` or `deals.updated_at` |
+| `statusChangedAt` | timestamptz or null | `status_changed_at`; null until the status changes |
+| `removalReason` | text or null | `status_reason`, only when `status` is `removed`; otherwise null |
+| `canEdit` | boolean | Status is `published`, the listing has not ended (an event's latest `coalesce(ends_at, starts_at)`, a deal's `valid_until`, is in the future), the caller can manage the organizer, and the kill switch is on |
 | `canWithdraw` | boolean | Status is `published` and the caller can manage the organizer. The kill switch does not matter |
-| `saveCount` | int | Number of `bookmarks` rows for this event |
+| `saveCount` | int | Number of `bookmarks` rows for this event. A deal: always 0 (deals cannot be saved yet) |
+
+Deal items (`listingType: 'deal'`) have these extra keys:
+
+| Key | Type | Meaning |
+|---|---|---|
+| `categoryId` | uuid | `deals.category_id` |
+| `validFrom` | timestamptz | `deals.valid_from` (same as `startsAt`) |
+| `validUntil` | timestamptz | `deals.valid_until` (same as `endsAt`) |
+| `terms` | text | `deals.terms` |
+| `eligibilityNote` | text or null | `deals.eligibility_note` |
+
+A listing hidden from students (revoked organizer, kill switch off) still shows
+as `live` here; `hidden` is a reviewer view (`reviewer_list_listings`).
 
 `canEdit` and `canWithdraw` are for showing buttons only. The edit and withdraw
 functions check everything again. While the kill switch is off, `canEdit` is
 false and `canWithdraw` can still be true.
 
-## Repository methods (2.2)
+## Repository methods (2.2, 2.3)
 
 `supabaseListingRepository.ts` (and the fixture repository in
-`listingRepository.ts`) adds three methods to `ListingRepository`:
+`listingRepository.ts`) has these methods on `ListingRepository`:
 
+- `publishDeal(input: PublishDealInput): Promise<PublishResult>`. Calls
+  `publish_organizer_deal` with `{ p_input: input }`.
 - `updateEvent(input: UpdateEventInput): Promise<PublishResult>`. Calls
   `update_organizer_event` with `{ p_input: input }`. `UpdateEventInput` is
   `PublishEventInput` minus `requestKey`, plus `listingId`.
+- `updateDeal(input: UpdateDealInput): Promise<PublishResult>` (2.3). Calls
+  `update_organizer_deal` with `{ p_input: input }`. `UpdateDealInput` is
+  `PublishDealInput` minus `requestKey`, plus `listingId`.
 - `withdrawListing(input: WithdrawListingInput): Promise<PublishResult>`.
-  Calls `withdraw_organizer_listing` with `{ p_input: input }`. Withdrawing
-  twice is fine; a listing published this week that has not yet started gives
-  its slot back.
+  Calls `withdraw_organizer_listing` with `{ p_input: input }`; `listingType` is
+  `event` or `deal`. Withdrawing twice is fine; a listing published this week
+  that has not yet started gives its slot back.
 - `listMyListings(organizerId: string): Promise<OrganizerListing[]>`. Calls
   `list_my_organizer_listings` with `{ p_organizer_id: organizerId }`.
   A database error throws `ListingQueryError` with the message
   `Could not load your listings: <message>`. A non-array response throws
   `Could not load your listings: unexpected response`. Malformed rows are
-  skipped, not fatal.
+  skipped, not fatal. Deal items keep `validFrom`, `validUntil`, `terms`,
+  `eligibilityNote` and `categoryId` (optional fields on `OrganizerListing`).
 
-`updateEvent` and `withdrawListing` never throw. Their results go through the
+`publishDeal`, `updateEvent`, `updateDeal` and `withdrawListing` never throw. Their results go through the
 same mapping as `publishEvent`: a fetch failure is `network`, any other
 failure is `unknown`, and `ok: false` results keep their `code`, `message` and
 `fieldErrors`.
@@ -441,15 +656,16 @@ failure is `unknown`, and `ok: false` results keep their `code`, `message` and
   `(organizer_id, request_key)`).
 - A replay with a key already used by this organizer returns
   `{ ok: true, listingId, remainingThisWeek }`, where `listingId` is the
-  original event and `remainingThisWeek` is current. The body is not compared,
+  original event (or deal) and `remainingThisWeek` is current. The body is not compared,
   so a replay with different content still returns the original listing.
 - **Replay after withdraw.** The replay does not check the listing's status.
   If the listing was withdrawn after it was published, a retry with the same
   `requestKey` still returns `ok: true` with that `listingId`. It does not
   publish again and does not give a slot back.
-- A key used for a deal (`listing_type` other than `event`) returns
-  `validation` with `requestKey was already used for a different listing`. A
-  key whose event row no longer exists returns `validation` with
+- A key used for the other kind of listing returns `validation` with
+  `requestKey was already used for a different listing`: a deal key sent to
+  `publish_organizer_event`, or an event key sent to `publish_organizer_deal`.
+  A key whose event or deal row no longer exists returns `validation` with
   `requestKey was already used for a listing that no longer exists`.
 - Replays still need an authorized caller and an enabled kill switch.
 - Failed attempts don't use up the key. Every failure is returned before any
@@ -478,8 +694,144 @@ failure is `unknown`, and `ok: false` results keep their `code`, `message` and
   `app_config.default_weekly_cap` (default 3, clamped to 0-50).
 - A cap of 0 pauses posting. The app shows "Posting is paused for your
   organization."
+- Events and deals share one cap: both write ledger rows to
+  `organizer_publications` (`listing_type` `event` or `deal`).
 - Editing uses no slot. Withdrawing gives a slot back only for a listing
-  published this week that has not yet started (see Withdraw a listing).
+  published this week that has not yet started (see Withdraw a listing). Removal and expiry never do.
+- A reviewer can change an organizer's cap at any time
+  (`reviewer_set_weekly_cap`, see `listing_moderation_api.md`); it applies at
+  once.
+
+## Expiry (2.3)
+
+Listings expire on their own:
+
+- **Events** (organizer events only, never Localist) expire when they end: the
+  latest over all occurrences of `ends_at`, or of `starts_at` for an occurrence
+  with no end (`max(coalesce(ends_at, starts_at))`, the same rule as
+  `expire_past_events`). So an event whose earlier occurrence has an end time
+  and whose later occurrence has none lasts until that later start. Once that
+  time is at or before now the event becomes `expired`.
+- **Deals** expire at `valid_until`.
+
+`expire_organizer_listings(p_at timestamptz default now())` does the work. It
+sets `status = 'expired'`, `status_changed_at` = `p_at`, `status_changed_by`
+null, and writes one `audit_log` row per listing (action `listing_expired`, no
+actor, `details` `{ listingType, title }`). Only `published` listings are
+touched, so a withdrawn or removed listing never turns `expired`. **Expiry never
+gives a slot back**: the ledger is left alone.
+
+It works one organizer at a time and takes the organizer's publishing lock (the
+one publish, edit, withdraw and removal use) only if it is free. An organizer
+who is in the middle of an edit, publish, withdrawal or removal is skipped for
+that run and picked up by the next one (5 minutes later), so an edit that
+extends an event's end time is never overwritten by a stale expiry. Once the
+lock is held the due listings are looked up again, so edits that already
+committed are respected. It requires `READ COMMITTED` (the default; `pg_cron`
+uses it).
+
+A `pg_cron` job named `expire-organizer-listings` runs it every 5 minutes
+(`*/5 * * * *`). A listing's status flips on the next run, so a just-ended
+listing can stay `published` (shown as `live` in the manage list) for up to
+about five minutes. A deal is already hidden from students from `valid_until`
+by the read policy (see Student deal reads). The function is executable by
+`service_role` only; running it by hand is described in
+`listing_moderation_api.md`.
+
+## Kill switch and visibility (2.3)
+
+With `app_config.organizer_content_enabled = false`:
+
+- **Blocks publishing and editing**: `publish_organizer_event`,
+  `update_organizer_event`, `publish_organizer_deal` and `update_organizer_deal`
+  return `organizer_content_disabled`. `canEdit` is false in
+  `list_my_organizer_listings`.
+- **Every organizer event and deal is hidden from students.** A restrictive policy
+  on `events` (`events_hide_when_organizer_content_disabled`, organizer events
+  only) and one on `deals` (`deals_hide_when_organizer_content_disabled`) apply
+  to every student read. Both let reviewers (`is_content_reviewer()`) through,
+  so a reviewer can still read organizer events and deals directly while the
+  switch is off. Localist events stay visible. The listings keep their
+  status (`published`), and come back when the switch is turned on.
+- **Withdrawing is still allowed**, so organizers can always take a listing
+  down.
+
+A revoked organizer is read-only: publish, edit and withdraw return
+`posting_revoked`, and its events **and deals** are hidden from students
+(`organizer_event_visibility` for events, `deals_hide_revoked_organizers` for
+deals). Saved-event reminders also skip hidden events: an event of a revoked
+organizer, or an organizer event while the switch is off, produces no
+reminder, is not claimed by `claim_saved_event_deliveries` (so its delivery
+attempts are not used up while it is hidden, and it is sent once the event is
+visible again only if the reminder was already queued and the occurrence has
+not started by then), and a reminder already claimed is no longer sent.
+
+Reviewers see these listings as `hidden` in `reviewer_list_listings` (or
+`expired`, once their end has passed).
+
+## Student deal reads (2.3)
+
+For the Deals tab (Task 4.3). Both functions are SECURITY INVOKER and granted
+to `authenticated`; row-level security on `deals` decides what a student can
+see:
+
+- `deals_student_read`: `status = 'published'` and `valid_until > now()`;
+- `deals_hide_revoked_organizers`: the organizer's posting is not revoked;
+- `deals_hide_when_organizer_content_disabled`: the kill switch is on.
+
+```ts
+const { data: deals } = await supabase.rpc('deal_feed', {
+  p_category_slugs: ['food-drink'], // optional; null or [] means all
+  p_search: 'pizza',                // optional
+  p_limit: 50,                      // 1-100, default 50
+  p_offset: 0,
+});
+const { data: one } = await supabase.rpc('deal_details', { p_deal_id: id });
+// one is an array: [] when the deal is not visible
+```
+
+Columns of each row (the same for both functions):
+
+| Column | Type | Notes |
+|---|---|---|
+| `deal_id` | uuid | `deals.id` |
+| `title`, `description`, `terms` | text | |
+| `eligibility_note` | text or null | |
+| `listing_url` | text or null | |
+| `valid_from`, `valid_until` | timestamptz | |
+| `is_active` | boolean | `valid_from <= now()`. A deal that starts later is listed with `false` |
+| `category_id`, `category_name`, `category_slug` | uuid, text, text | |
+| `organizer_id`, `organizer_name` | uuid, text | |
+| `venue_id`, `venue_name`, `address_line_1` | uuid, text, text | Null for a typed address |
+| `street_address` | text or null | Null for a venue deal |
+| `latitude`, `longitude` | double precision or null | The venue's point; null for a typed address or a venue without coordinates |
+
+`deal_feed` filters: `p_category_slugs` keeps deals in any of those categories
+(blank slugs are dropped; an empty list or null means all); `p_search` matches
+the title, description or organizer name anywhere in the text, trimmed and cut
+to 100 characters, with `%` and `_` matched literally. Order: active deals
+first (`valid_from <= now()`), then `valid_until` soonest, then `deal_id`.
+`p_limit` is clamped to 1-100 (null gives 50); a negative or null `p_offset` is
+0. `deal_details` returns zero rows for a deal that does not exist or that the
+student cannot see.
+
+TypeScript: `createSupabaseDealRepository(rpc)` in `supabaseDealRepository.ts`
+returns
+
+- `listDeals(filters?: { categorySlugs?: string[]; search?: string; limit?: number; offset?: number }): Promise<DealListing[]>`
+  (calls `deal_feed`; the limit is clamped to 1-100, default 50);
+- `getDealById(id: string): Promise<DealListing | null>` (calls `deal_details`;
+  an id that is not a UUID returns `null` without calling the database).
+
+`DealListing` (in `listing.ts`) is the camelCase of the columns above
+(`dealId`, `eligibilityNote`, `listingUrl`, `validFrom`, `validUntil`,
+`isActive`, `categoryId`, `categoryName`, `categorySlug`, `organizerId`,
+`organizerName`, `venueId`, `venueName`, `addressLine1`, `streetAddress`,
+`latitude`, `longitude`). A database error throws `DealQueryError` with
+`Could not load deals: <message>` or `Could not load the deal: <message>`, and
+a non-array response throws the same prefix with `unexpected response`.
+Malformed rows are skipped. The Deals screen (`useDeals`) still returns mock
+data until Task 4.3 swaps it.
 
 ## Seeded demo organizer
 
@@ -491,36 +843,17 @@ Local seed data only:
 | Manager | `seed.organizer@example.test` / `password123` |
 | Reviewer | `seed.reviewer@example.test` / `password123` |
 
-## Draft — 2.3, not yet implemented
+## Known gaps
 
-> **Draft — 2.3, not yet implemented.** Nothing in this section exists in
-> the database or the app yet. It records the agreed shape for Task 2.3.
-
-- **`publish_organizer_deal` / `update_organizer_deal`**: input is
-  `PublishDealInput`. Rules:
-  - `validFrom` ≥ start of today in New York;
-  - `validUntil` > now and > `validFrom`;
-  - validity ≤ 366 days;
-  - `terms` 1..1000 characters;
-  - `eligibilityNote` ≤ 300 characters.
-- `withdraw_organizer_listing` returns `not_found` for deals until 2.3 replaces
-  it with deal support (see Withdraw a listing).
-- **Kill switch**: when `app_config.organizer_content_enabled` is false, all
-  organizer content is hidden from students, not only publishing and editing
-  blocked. Not implemented yet (see Known gaps).
-
-## Known gaps until 2.3
-
-- The kill switch blocks publishing and editing, but not withdrawing. It does
-  not yet hide existing organizer listings from students. That is still a
-  draft (see the Draft section).
-- `publishDeal` calls `publish_organizer_deal`, which arrives in 2.3. Until
-  then the call fails and the app shows `unknown`.
-- `remove_organizer_event` still sets `events.status = 'archived'`, not
-  `removed`. Nothing writes `removed` yet, so reviewer-removed listings are not
-  returned by `list_my_organizer_listings`, and `removalReason` is always null.
+- Removal emails are not sent. A reviewer removal only writes the audit row
+  and the organizer sees the reason in `list_my_organizer_listings`. Email
+  waits for Task 1.3's `email_outbox`.
+- Deals cannot be saved by students yet, so a deal's `saveCount` is always 0.
+- The Deals screen still uses the mock data. Task 4.3 swaps it for
+  `createSupabaseDealRepository`.
 - Server-only limits (address length, category count, 400-day start window,
-  30-day duration, venue existence) come back as `fieldErrors` after a round
-  trip. The form can add matching client checks later if wanted.
+  30-day event duration, 366-day deal validity, 1,000-character terms,
+  300-character eligibility note, venue existence) come back as `fieldErrors`
+  after a round trip. The form can add matching client checks later if wanted.
 - The server allows a start up to 5 minutes in the past, to absorb phone clock
   skew. The form is stricter, so users never see the difference.

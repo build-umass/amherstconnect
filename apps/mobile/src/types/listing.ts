@@ -55,6 +55,9 @@ export interface PublishDealInput extends PublishListingBase {
 /** Edits keep everything except the request key; `listingId` says which listing. */
 export type UpdateEventInput = Omit<PublishEventInput, 'requestKey'> & { listingId: CanonicalId };
 
+/** Deal edits mirror event edits. Once a deal has started its `validFrom` can't change. */
+export type UpdateDealInput = Omit<PublishDealInput, 'requestKey'> & { listingId: CanonicalId };
+
 export interface WithdrawListingInput {
   organizerId: CanonicalId;
   listingType: ListingType;
@@ -88,7 +91,10 @@ export type PublishResult =
 /** API names: `live` is `events.status = 'published'`. */
 export type ListingStatus = 'live' | 'withdrawn' | 'removed' | 'expired';
 
-/** One row of list_my_organizer_listings. Deal-only fields are set from 2.3 on. */
+/**
+ * One row of list_my_organizer_listings. Deal items carry `startsAt` = validFrom,
+ * `endsAt` = validUntil and `categoryIds` = [categoryId], plus the deal-only fields.
+ */
 export interface OrganizerListing {
   listingType: ListingType;
   listingId: CanonicalId;
@@ -115,6 +121,37 @@ export interface OrganizerListing {
   terms?: string;
   eligibilityNote?: string | null;
   categoryId?: CanonicalId;
+}
+
+/**
+ * A deal as students see it: one row of deal_feed / deal_details, camelCased.
+ * Null where the SQL column can be null.
+ */
+export interface DealListing {
+  dealId: CanonicalId;
+  title: string;
+  description: string;
+  terms: string;
+  eligibilityNote: string | null;
+  listingUrl: string | null;
+  validFrom: UtcIsoTimestamp;
+  validUntil: UtcIsoTimestamp;
+  /** `valid_from <= now()` when the server answered. */
+  isActive: boolean;
+  categoryId: CanonicalId;
+  categoryName: string;
+  categorySlug: string;
+  organizerId: CanonicalId;
+  organizerName: string;
+  /** Set for a venue deal; then `streetAddress` is null. */
+  venueId: CanonicalId | null;
+  venueName: string | null;
+  addressLine1: string | null;
+  /** Set for a street-address deal; then `venueId` is null. */
+  streetAddress: string | null;
+  /** Venue coordinates; null for street-address deals or venues without coordinates. */
+  latitude: number | null;
+  longitude: number | null;
 }
 
 export interface PublishingContext {

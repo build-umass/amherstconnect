@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {hostedTransport,sourceFetch,resolveHostedMappings,runHostedSync,TARGET} from '../../scripts/importer/hosted-localist.mjs';
+import {hostedTransport,sourceFetch,resolveHostedMappings,runHostedSync,runHostedSyncUnlessDisabled,localistSyncEnabled,SYNC_DISABLED_MESSAGE,TARGET} from '../../scripts/importer/hosted-localist.mjs';
 const approved=JSON.parse(readFileSync('scripts/importer/localist-local-catalog.json'));
 const key=`x.${Buffer.from(JSON.stringify({role:'service_role',ref:'qcoqrutsrjfxcwhplrhi'})).toString('base64url')}.x`;
 test('target and privileged project identity enforced',()=>{
@@ -68,4 +68,59 @@ test('nonempty source with no accepted events fails without advancing freshness'
  assert.ok(Object.values(result.rejectionCounts).every(count => count === 1));
  assert.equal(writes.length, 2);
  assert.equal(writes[1][1].body.p_status, 'failed');
+});
+
+test('the sync reads app_config through the hosted allowlist and nothing else new', async () => {
+ const seen = [];
+ const t = hostedTransport(TARGET, key, async url => { seen.push(url); return { ok: true, status: 200, json: async () => [{ value: false }] }; });
+ assert.equal(await localistSyncEnabled(t), false);
+ assert.match(seen[0], /\/rest\/v1\/app_config\?select=value&key=eq\.localist_sync_enabled$/);
+ await assert.rejects(t('profiles?select=id'), /Unexpected hosted operation/);
+});
+
+test('missing, true and non-boolean switch values mean the sync is enabled', async () => {
+ for (const rows of [[], [{ value: true }], [{ value: 'no' }], [{ value: null }]]) {
+  assert.equal(await localistSyncEnabled(async () => rows), true, JSON.stringify(rows));
+ }
+ assert.equal(await localistSyncEnabled(async () => [{ value: false }]), false);
+});
+
+test('a sync disabled by app_config is skipped without creating a run', async () => {
+ const calls = [];
+ const transport = async (path, options) => {
+  calls.push(path);
+  if (path.startsWith('app_config')) return [{ value: false }];
+  throw Error('Nothing else may be called while the sync is disabled');
+ };
+ for (const checkOnly of [false, true]) {
+  calls.length = 0;
+  const result = await runHostedSyncUnlessDisabled({
+   approved, transport, range: { start: '2026-11-03', end: '2026-11-04' }, checkOnly,
+   fetchImpl: async () => { throw Error('The source must not be fetched'); },
+  });
+  assert.deepEqual(result, { status: 'skipped', reason: 'sync disabled by app_config', message: SYNC_DISABLED_MESSAGE });
+  assert.match(SYNC_DISABLED_MESSAGE, /disabled by app_config/);
+  assert.equal(calls.length, 1);
+  assert.ok(!calls.includes('rpc/begin_localist_sync'));
+ }
+});
+
+test('an enabled sync runs as before', async () => {
+ const calls = [];
+ const transport = async (path, options) => {
+  calls.push(path);
+  if (path.startsWith('app_config')) return [{ value: true }];
+  if (path.startsWith('localist_sync_runs')) return [{ finished_at: '2026-01-01T00:00:00Z' }];
+  if (path === 'rpc/begin_localist_sync') return 'fake-run';
+  if (path === 'rpc/finish_localist_sync') return true;
+  if (path.startsWith('import_runs')) return [];
+  return approved.catalog.categories.filter(c => path.includes(c.slug));
+ };
+ const result = await runHostedSyncUnlessDisabled({
+  approved, transport, range: { start: '2026-11-03', end: '2026-11-04' }, fetchImpl: async () => ({ ok: false, status: 400 }),
+ });
+ assert.equal(result.status, 'failed');
+ assert.equal(result.failurePhase, 'source');
+ assert.ok(calls.includes('rpc/begin_localist_sync'), 'the run began');
+ assert.equal(calls[0].startsWith('app_config'), true, 'the switch is read first');
 });

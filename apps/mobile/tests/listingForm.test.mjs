@@ -331,6 +331,61 @@ test('deal end must be after the start and in the future', () => {
   assert.equal(validateListing(dealDraft({ validUntilDate: '2026-11-20' }), now).validUntil, undefined);
 });
 
+// --- Editing a deal (currentStartsAt is the stored validFrom) -------------
+
+test('a running deal can be edited with its start left as it is', () => {
+  // Started yesterday (00:00 New York), still running.
+  const running = { currentStartsAt: '2026-11-19T05:00:00.000Z' };
+  const draft = dealDraft({ validFromDate: '2026-11-19', title: 'Renamed deal' });
+  assert.equal(validateListing(draft, now).validFrom, "The deal can't start before today.");
+  const kept = prepareListing(draft, ids, now, running);
+  assert.equal(kept.ok, true, JSON.stringify(kept.errors));
+  assert.equal(kept.submission.input.validFrom, '2026-11-19T05:00:00.000Z');
+  assert.equal(kept.submission.input.title, 'Renamed deal');
+  // The end still has to be in the future.
+  const ended = prepareListing(dealDraft({ validFromDate: '2026-11-19', validUntilDate: '2026-11-20', validUntilTime: '09:00' }), ids, now, running);
+  assert.match(ended.errors.validUntil, /passed/);
+  assert.equal(ended.errors.validFrom, undefined);
+});
+
+test('an unchanged deal start keeps its stored seconds', () => {
+  const running = { currentStartsAt: '2026-11-19T05:00:12.345Z' };
+  const kept = prepareListing(dealDraft({ validFromDate: '2026-11-19' }), ids, now, running);
+  assert.equal(kept.ok, true, JSON.stringify(kept.errors));
+  assert.equal(kept.submission.input.validFrom, '2026-11-19T05:00:12.345Z');
+});
+
+test('a deal that has started cannot move its start', () => {
+  // Started this morning at 08:00 New York.
+  const running = { currentStartsAt: '2026-11-20T13:00:00.000Z' };
+  const lockedMessage = "This deal has started, so its start date can't change.";
+  const moved = prepareListing(dealDraft({ validFromDate: '2026-11-20', validFromTime: '09:00' }), ids, now, running);
+  assert.equal(moved.errors.validFrom, lockedMessage);
+  const later = prepareListing(dealDraft({ validFromDate: '2026-11-25' }), ids, now, running);
+  assert.equal(later.errors.validFrom, lockedMessage);
+  const earlier = prepareListing(dealDraft({ validFromDate: '2026-11-19' }), ids, now, running);
+  assert.equal(earlier.errors.validFrom, lockedMessage);
+  const unchanged = prepareListing(dealDraft({ validFromDate: '2026-11-20', validFromTime: '08:00' }), ids, now, running);
+  assert.equal(unchanged.ok, true, JSON.stringify(unchanged.errors));
+});
+
+test('a deal that has not started follows the normal start rule when edited', () => {
+  const future = { currentStartsAt: '2026-11-25T05:00:00.000Z' };
+  assert.equal(prepareListing(dealDraft({ validFromDate: '2026-11-25' }), ids, now, future).ok, true);
+  assert.equal(prepareListing(dealDraft({ validFromDate: '2026-11-22' }), ids, now, future).ok, true);
+  assert.equal(
+    prepareListing(dealDraft({ validFromDate: '2026-11-19' }), ids, now, future).errors.validFrom,
+    "The deal can't start before today.",
+  );
+});
+
+test('without currentStartsAt a deal keeps the plain publish rule', () => {
+  assert.equal(validateListing(dealDraft({ validFromDate: '2026-11-19' }), now).validFrom, "The deal can't start before today.");
+  assert.equal(prepareListing(dealDraft({ validFromDate: '2026-11-19' }), ids, now, {}).errors.validFrom, "The deal can't start before today.");
+  assert.equal(prepareListing(dealDraft({ validFromDate: '2026-11-19' }), ids, now, { currentStartsAt: 'not a date' }).errors.validFrom,
+    "The deal can't start before today.");
+});
+
 test('deal terms are required; eligibility note is optional', () => {
   assert.equal(validateListing(dealDraft({ terms: ' ' }), now).terms, 'Add the deal terms.');
   assert.equal(validateListing(dealDraft({ eligibilityNote: '' }), now).eligibilityNote, undefined);

@@ -1,9 +1,11 @@
-// Local Supabase integration coverage for organizer event publishing (Tasks 2.1
-// and 2.2: publish, edit, withdraw and the lockdown of direct writes).
+// Local Supabase integration coverage for organizer publishing (Tasks 2.1, 2.2
+// and 2.3: publish, edit, withdraw, the lockdown of direct writes, deals and
+// reviewer moderation).
 // Run from the repo root after `supabase db reset`, or through
-// `npm run supabase:verify`. Signs in as the seeded demo organizer manager and
-// students (password auth), and uses the service role only to reset and clean
-// up the publication ledger and the events this test creates.
+// `npm run supabase:verify`. Signs in as the seeded demo organizer manager,
+// reviewer and students (password auth), and uses the service role only to
+// reset and clean up the publication ledger, the events and deals this test
+// creates, and to restore the settings it changes (kill switch, weekly cap).
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -15,6 +17,7 @@ const PASSWORD = 'password123';
 const ORGANIZER_ID = 'b0000000-0000-4000-8000-000000000099';
 const ORGANIZER_EMAIL = 'seed.organizer@example.test';
 const STUDENT_EMAIL = 'seed.student1@example.test';
+const REVIEWER_EMAIL = 'seed.reviewer@example.test';
 const WEEKLY_CAP = 3;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -69,7 +72,7 @@ async function signedIn(email) {
 async function resetLedger() {
   const { data: rows, error } = await service
     .from('organizer_publications')
-    .select('id, event_id')
+    .select('id, event_id, deal_id')
     .eq('organizer_id', ORGANIZER_ID);
   if (error) throw error;
   const eventIds = rows.map((row) => row.event_id).filter(Boolean);
@@ -77,14 +80,33 @@ async function resetLedger() {
     const removed = await service.from('events').delete().in('id', eventIds);
     if (removed.error) throw removed.error;
   }
+  const dealIds = rows.map((row) => row.deal_id).filter(Boolean);
+  if (dealIds.length > 0) {
+    const removed = await service.from('deals').delete().in('id', dealIds);
+    if (removed.error) throw removed.error;
+  }
   const ledger = await service.from('organizer_publications').delete().eq('organizer_id', ORGANIZER_ID);
   if (ledger.error) throw ledger.error;
 }
 
-/** Also removes events created by this run whose ledger row is already gone. */
+/** Also removes events and deals created by this run whose ledger row is already gone. */
 async function removeRunEvents() {
   const { error } = await service.from('events').delete().like('title', `%[${RUN}]%`);
   if (error) throw error;
+  const deals = await service.from('deals').delete().like('title', `%[${RUN}]%`);
+  if (deals.error) throw deals.error;
+}
+
+/** Puts back everything the reviewer tests change, whatever happened. */
+async function restoreSettings() {
+  const config = await service.from('app_config').upsert([
+    { key: 'organizer_content_enabled', value: true },
+    { key: 'localist_sync_enabled', value: true },
+  ]);
+  if (config.error) throw config.error;
+  const cap = await service.from('organizer_publishing_settings')
+    .update({ weekly_cap: WEEKLY_CAP }).eq('organizer_id', ORGANIZER_ID);
+  if (cap.error) throw cap.error;
 }
 
 async function ledgerRows() {
@@ -140,6 +162,56 @@ async function withdraw(client, listingId) {
   return data;
 }
 
+/** Builds the payload the way listingForm.prepareListing does for a deal. */
+function dealInput({ title, categoryId, location, validFromDays = 1, validForDays = 9, requestKey = randomUUID() }) {
+  const validFrom = new Date(Date.now() + validFromDays * DAY_MS);
+  return {
+    organizerId: ORGANIZER_ID,
+    requestKey,
+    title: `${title} [${RUN}]`,
+    description: 'Created by the local publishing integration test.',
+    listingUrl: null,
+    location,
+    categoryId,
+    validFrom: validFrom.toISOString(),
+    validUntil: new Date(validFrom.getTime() + validForDays * DAY_MS).toISOString(),
+    terms: 'Show a student ID.',
+    eligibilityNote: null,
+  };
+}
+
+async function publishDeal(client, input) {
+  const { data, error } = await client.rpc('publish_organizer_deal', { p_input: input });
+  if (error) throw new Error(`publish_organizer_deal raised: ${error.message}`);
+  return data;
+}
+
+async function updateDeal(client, listingId, input) {
+  const { requestKey, ...fields } = input;
+  const { data, error } = await client.rpc('update_organizer_deal', { p_input: { ...fields, listingId } });
+  if (error) throw new Error(`update_organizer_deal raised: ${error.message}`);
+  return data;
+}
+
+async function dealFeed(student, search) {
+  const feed = await student.rpc('deal_feed', { p_search: search, p_limit: 50 });
+  assert.equal(feed.error, null);
+  return feed.data;
+}
+
+async function myListings(client) {
+  const listed = await client.rpc('list_my_organizer_listings', { p_organizer_id: ORGANIZER_ID });
+  assert.equal(listed.error, null);
+  return listed.data;
+}
+
+/** First listing category, and a venue to put the listing at. */
+async function categoryAndLocation(organizer) {
+  const categories = await organizer.rpc('listing_categories', {});
+  assert.equal(categories.error, null);
+  return { categoryId: categories.data[0].id, location: { venueId: null, streetAddress: '2 Deal Drive, Amherst, MA' } };
+}
+
 /** Event ids a student can find in the feed for this run's search text. */
 async function studentFeedIds(student, search) {
   const feed = await student.rpc('event_feed_filtered', {
@@ -154,6 +226,7 @@ async function studentFeedIds(student, search) {
 before(async () => {
   connection = localConnection();
   service = newClient(connection.SERVICE_ROLE_KEY ?? connection.SECRET_KEY);
+  await restoreSettings();
   await resetLedger();
 });
 
@@ -161,6 +234,7 @@ after(async () => {
   try {
     await resetLedger();
     await removeRunEvents();
+    await restoreSettings();
   } finally {
     // Drop the clients without a global sign-out: the seed users are shared.
     await Promise.all(clients.map((client) => client.auth.signOut({ scope: 'local' }).catch(() => {})));
@@ -451,6 +525,298 @@ test('withdrawing and publishing at the cap never exceed it', async () => {
   }
 });
 
+test('organizer publishes and edits a deal, students see it, a reviewer removes it', async () => {
+  await resetLedger();
+  const organizer = await signedIn(ORGANIZER_EMAIL);
+  const student = await signedIn(STUDENT_EMAIL);
+  const reviewer = await signedIn(REVIEWER_EMAIL);
+  const { categoryId, location } = await categoryAndLocation(organizer);
+
+  const input = dealInput({ title: 'Coffee Deal', categoryId, location });
+  const published = await publishDeal(organizer, input);
+  assert.equal(published.ok, true, JSON.stringify(published));
+  assert.match(published.listingId, UUID);
+  assert.equal(published.remainingThisWeek, WEEKLY_CAP - 1, 'a deal uses a slot of the shared cap');
+  const dealId = published.listingId;
+
+  // A replay of the same request returns the same deal and uses no second slot.
+  const replay = await publishDeal(organizer, input);
+  assert.deepEqual(replay, published);
+
+  // The student sees it in the feed and in the details.
+  const [seen] = (await dealFeed(student, RUN)).filter((row) => row.deal_id === dealId);
+  assert.ok(seen, 'the deal is in the student feed');
+  assert.equal(seen.title, `Coffee Deal [${RUN}]`);
+  assert.equal(seen.terms, 'Show a student ID.');
+  assert.equal(seen.organizer_name, 'Sample Bookshop');
+  assert.equal(seen.street_address, '2 Deal Drive, Amherst, MA');
+  assert.equal(seen.is_active, false, 'the deal starts tomorrow');
+  const details = await student.rpc('deal_details', { p_deal_id: dealId });
+  assert.equal(details.error, null);
+  assert.equal(details.data.length, 1);
+  assert.equal(details.data[0].deal_id, dealId);
+
+  // The organizer edits it; the student sees the change.
+  const edited = await updateDeal(organizer, dealId, {
+    ...input,
+    title: `Better Coffee Deal [${RUN}]`,
+    terms: 'Show a student ID before 5pm.',
+  });
+  assert.deepEqual(edited, { ok: true, listingId: dealId, remainingThisWeek: WEEKLY_CAP - 1 });
+  const [changed] = (await dealFeed(student, RUN)).filter((row) => row.deal_id === dealId);
+  assert.equal(changed.title, `Better Coffee Deal [${RUN}]`);
+  assert.equal(changed.terms, 'Show a student ID before 5pm.');
+
+  // The organizer's manage list has it as live.
+  const live = (await myListings(organizer)).find((item) => item.listingId === dealId);
+  assert.equal(live.listingType, 'deal');
+  assert.equal(live.status, 'live');
+  assert.equal(live.terms, 'Show a student ID before 5pm.');
+  assert.equal(live.canEdit, true);
+
+  // Students are not reviewers.
+  const denied = await student.rpc('reviewer_remove_listing', {
+    p_listing_type: 'deal', p_listing_id: dealId, p_reason: 'Nope',
+  });
+  assert.equal(denied.error?.code, '42501');
+  assert.equal(denied.error?.message, 'reviewer_required');
+
+  // The reviewer removes it with a reason.
+  const bad = await reviewer.rpc('reviewer_remove_listing', {
+    p_listing_type: 'deal', p_listing_id: dealId, p_reason: '  ',
+  });
+  assert.equal(bad.error?.code, '22023');
+  assert.equal(bad.error?.hint, 'reason');
+  const removed = await reviewer.rpc('reviewer_remove_listing', {
+    p_listing_type: 'deal', p_listing_id: dealId, p_reason: 'Integration test removal',
+  });
+  assert.equal(removed.error, null);
+  assert.deepEqual(removed.data, [{ listing_type: 'deal', listing_id: dealId, status: 'removed' }]);
+
+  assert.equal((await dealFeed(student, RUN)).filter((row) => row.deal_id === dealId).length, 0, 'the student no longer sees it');
+  const gone = await student.rpc('deal_details', { p_deal_id: dealId });
+  assert.equal(gone.data.length, 0);
+  const afterRemoval = (await myListings(organizer)).find((item) => item.listingId === dealId);
+  assert.equal(afterRemoval.status, 'removed');
+  assert.equal(afterRemoval.removalReason, 'Integration test removal');
+  assert.equal(afterRemoval.canEdit, false);
+  const context = await organizer.rpc('organizer_publishing_context', { p_organizer_id: ORGANIZER_ID });
+  assert.equal(context.data.remainingThisWeek, WEEKLY_CAP - 1, 'a removal does not give the slot back');
+  const editRemoved = await updateDeal(organizer, dealId, input);
+  assert.equal(editRemoved.code, 'not_editable');
+
+  // The reviewer's lists show it, with the actor's name in the activity.
+  const listed = await reviewer.rpc('reviewer_list_listings', { p_organizer_id: ORGANIZER_ID, p_query: RUN });
+  assert.equal(listed.error, null);
+  assert.deepEqual(listed.data.map((row) => [row.listing_type, row.listing_id, row.status]), [['deal', dealId, 'removed']]);
+  const activity = await reviewer.rpc('reviewer_list_listing_activity', { p_organizer_id: ORGANIZER_ID, p_limit: 20 });
+  assert.equal(activity.error, null);
+  const removal = activity.data.find((row) => row.action === 'listing_removed' && row.listing_id === dealId);
+  assert.equal(removal.actor_name, 'Reese Reviewer');
+  assert.equal(removal.listing_type, 'deal');
+  assert.equal(removal.details.reason, 'Integration test removal');
+});
+
+test('a reviewer removes all of an organizer\'s listings without revoking posting', async () => {
+  await resetLedger();
+  const organizer = await signedIn(ORGANIZER_EMAIL);
+  const student = await signedIn(STUDENT_EMAIL);
+  const reviewer = await signedIn(REVIEWER_EMAIL);
+  const { categoryId, location } = await categoryAndLocation(organizer);
+
+  const event = await publish(organizer, eventInput({ categoryIds: [categoryId], title: 'Bulk Event', location }));
+  const deal = await publishDeal(organizer, dealInput({ title: 'Bulk Deal', categoryId, location, validFromDays: 0 }));
+  assert.equal(event.ok, true, JSON.stringify(event));
+  assert.equal(deal.ok, true, JSON.stringify(deal));
+  assert.ok((await studentFeedIds(student, RUN)).includes(event.listingId));
+  assert.ok((await dealFeed(student, RUN)).some((row) => row.deal_id === deal.listingId));
+
+  const membersBefore = await service.from('organizer_memberships').select('*').eq('organizer_id', ORGANIZER_ID);
+  const organizerBefore = await service.from('organizers').select('*').eq('id', ORGANIZER_ID).single();
+
+  const removed = await reviewer.rpc('reviewer_remove_organizer_listings', {
+    p_organizer_id: ORGANIZER_ID, p_reason: 'Integration test bulk removal',
+  });
+  assert.equal(removed.error, null);
+  assert.equal(removed.data, 2, 'the event and the deal');
+  assert.ok(!(await studentFeedIds(student, RUN)).includes(event.listingId));
+  assert.equal((await dealFeed(student, RUN)).length, 0);
+  const statuses = (await myListings(organizer)).filter((item) => item.title.includes(RUN)).map((item) => item.status);
+  assert.deepEqual(statuses, ['removed', 'removed']);
+
+  // Posting is untouched: same memberships, same organizer row, and publishing still works.
+  const membersAfter = await service.from('organizer_memberships').select('*').eq('organizer_id', ORGANIZER_ID);
+  assert.deepEqual(membersAfter.data, membersBefore.data);
+  const organizerAfter = await service.from('organizers').select('*').eq('id', ORGANIZER_ID).single();
+  assert.equal(organizerAfter.data.posting_revoked_at, null);
+  assert.deepEqual(organizerAfter.data, organizerBefore.data);
+  const again = await publish(organizer, eventInput({ categoryIds: [categoryId], title: 'After Bulk', location }));
+  assert.equal(again.ok, true, JSON.stringify(again));
+  assert.equal(again.remainingThisWeek, WEEKLY_CAP - 3, 'the removed listings kept their slots');
+  assert.ok((await studentFeedIds(student, RUN)).includes(again.listingId));
+});
+
+test('the kill switch hides organizer events and deals and blocks publishing', async () => {
+  await resetLedger();
+  const organizer = await signedIn(ORGANIZER_EMAIL);
+  const student = await signedIn(STUDENT_EMAIL);
+  const reviewer = await signedIn(REVIEWER_EMAIL);
+  const { categoryId, location } = await categoryAndLocation(organizer);
+  // Counted as the student (archived Localist events, which a student cannot
+  // read, may exist after the importer tests have run).
+  const localistBefore = await student.from('events').select('id', { count: 'exact', head: true }).eq('source_type', 'localist');
+  assert.equal(localistBefore.error, null);
+
+  const event = await publish(organizer, eventInput({ categoryIds: [categoryId], title: 'Switch Event', location }));
+  const deal = await publishDeal(organizer, dealInput({ title: 'Switch Deal', categoryId, location }));
+  assert.equal(event.ok, true, JSON.stringify(event));
+  assert.equal(deal.ok, true, JSON.stringify(deal));
+
+  try {
+    const bad = await reviewer.rpc('reviewer_set_app_config', { p_key: 'organizer_content_enabled', p_value: 'yes' });
+    assert.equal(bad.error?.code, '22023');
+    assert.equal(bad.error?.hint, 'value');
+    const off = await reviewer.rpc('reviewer_set_app_config', { p_key: 'organizer_content_enabled', p_value: false });
+    assert.equal(off.error, null);
+    assert.equal(off.data[0].key, 'organizer_content_enabled');
+    assert.equal(off.data[0].value, false);
+
+    assert.ok(!(await studentFeedIds(student, RUN)).includes(event.listingId), 'the event is hidden from students');
+    assert.equal((await student.rpc('event_details', { p_event_id: event.listingId })).data.length, 0);
+    assert.equal((await dealFeed(student, RUN)).length, 0, 'the deal is hidden from students');
+    assert.equal((await student.rpc('deal_details', { p_deal_id: deal.listingId })).data.length, 0);
+    const localistAfter = await student.from('events').select('id', { count: 'exact', head: true }).eq('source_type', 'localist');
+    assert.equal(localistAfter.count, localistBefore.count, 'Localist events stay visible');
+
+    const blocked = await publish(organizer, eventInput({ categoryIds: [categoryId], title: 'Blocked', location }));
+    assert.equal(blocked.ok, false);
+    assert.equal(blocked.code, 'organizer_content_disabled');
+    const blockedDeal = await publishDeal(organizer, dealInput({ title: 'Blocked Deal', categoryId, location }));
+    assert.equal(blockedDeal.code, 'organizer_content_disabled');
+    const context = await organizer.rpc('organizer_publishing_context', { p_organizer_id: ORGANIZER_ID });
+    assert.equal(context.data.blockedCode, 'organizer_content_disabled');
+
+    // Organizers can still withdraw while it is off.
+    const withdrawn = await withdraw(organizer, event.listingId);
+    assert.equal(withdrawn.ok, true);
+
+    const listed = await reviewer.rpc('reviewer_list_listings', { p_organizer_id: ORGANIZER_ID, p_query: RUN });
+    assert.deepEqual(
+      listed.data.map((row) => [row.title.split(' [')[0], row.status]).sort(),
+      [['Switch Deal', 'hidden'], ['Switch Event', 'withdrawn']],
+    );
+
+    const config = await reviewer.rpc('reviewer_list_app_config', {});
+    assert.equal(config.error, null);
+    assert.equal(config.data.find((row) => row.key === 'organizer_content_enabled').value, false);
+    assert.equal(config.data.find((row) => row.key === 'organizer_content_enabled').updated_by_name, 'Reese Reviewer');
+  } finally {
+    const on = await reviewer.rpc('reviewer_set_app_config', { p_key: 'organizer_content_enabled', p_value: true });
+    assert.equal(on.error, null);
+  }
+
+  assert.equal((await dealFeed(student, RUN)).filter((row) => row.deal_id === deal.listingId).length, 1, 'the deal is back');
+  const republished = await publish(organizer, eventInput({ categoryIds: [categoryId], title: 'Back On', location }));
+  assert.equal(republished.ok, true, JSON.stringify(republished));
+});
+
+test('a reviewer changes the weekly cap and the organizer sees it at once', async () => {
+  await resetLedger();
+  const organizer = await signedIn(ORGANIZER_EMAIL);
+  const reviewer = await signedIn(REVIEWER_EMAIL);
+  const student = await signedIn(STUDENT_EMAIL);
+  const { categoryId, location } = await categoryAndLocation(organizer);
+
+  try {
+    const denied = await student.rpc('reviewer_set_weekly_cap', { p_organizer_id: ORGANIZER_ID, p_weekly_cap: 50 });
+    assert.equal(denied.error?.code, '42501');
+    const tooBig = await reviewer.rpc('reviewer_set_weekly_cap', { p_organizer_id: ORGANIZER_ID, p_weekly_cap: 51 });
+    assert.equal(tooBig.error?.code, '22023');
+    assert.equal(tooBig.error?.hint, 'weekly_cap');
+
+    const set = await reviewer.rpc('reviewer_set_weekly_cap', { p_organizer_id: ORGANIZER_ID, p_weekly_cap: 1 });
+    assert.equal(set.error, null);
+    assert.equal(set.data.length, 1);
+    assert.equal(set.data[0].organizer_id, ORGANIZER_ID);
+    assert.equal(set.data[0].weekly_cap, 1);
+    assert.equal(set.data[0].remaining_this_week, 1);
+
+    const context = await organizer.rpc('organizer_publishing_context', { p_organizer_id: ORGANIZER_ID });
+    assert.equal(context.data.weeklyCap, 1);
+    assert.equal(context.data.remainingThisWeek, 1);
+    const first = await publishDeal(organizer, dealInput({ title: 'Only Deal', categoryId, location }));
+    assert.equal(first.ok, true, JSON.stringify(first));
+    const second = await publish(organizer, eventInput({ categoryIds: [categoryId], title: 'Second', location }));
+    assert.equal(second.code, 'weekly_cap_reached');
+
+    const activity = await reviewer.rpc('reviewer_list_listing_activity', { p_organizer_id: ORGANIZER_ID, p_limit: 20 });
+    const change = activity.data.find((row) => row.action === 'weekly_cap_changed');
+    assert.deepEqual(change.details, { previous: WEEKLY_CAP, new: 1 });
+  } finally {
+    const restored = await reviewer.rpc('reviewer_set_weekly_cap', { p_organizer_id: ORGANIZER_ID, p_weekly_cap: WEEKLY_CAP });
+    assert.equal(restored.error, null);
+  }
+});
+
+test('expiry skips an organizer who is mid-edit instead of overwriting the edit', async () => {
+  await resetLedger();
+  const organizer = await signedIn(ORGANIZER_EMAIL);
+  const { data: auth } = await organizer.auth.getUser();
+  const { categoryId, location } = await categoryAndLocation(organizer);
+  const input = eventInput({ categoryIds: [categoryId], title: 'Expiry Race', location, daysAhead: 3, endsAfterHours: 2 });
+  const published = await publish(organizer, input);
+  assert.equal(published.ok, true, JSON.stringify(published));
+  const eventId = published.listingId;
+  const dueAt = new Date(new Date(input.endsAt).getTime() + 60 * 1000).toISOString();
+  const { requestKey, ...fields } = input;
+  const extended = { ...fields, listingId: eventId, endsAt: new Date(new Date(input.endsAt).getTime() + 2 * DAY_MS).toISOString() };
+
+  const editor = new pg.Client({ connectionString: connection.DB_URL });
+  const sweeper = new pg.Client({ connectionString: connection.DB_URL });
+  await editor.connect();
+  await sweeper.connect();
+  // The sweeper only ever runs inside a transaction that is rolled back, so
+  // the check cannot expire anyone else's listings in the shared database.
+  async function sweepAndLook(label) {
+    await sweeper.query('begin');
+    try {
+      await sweeper.query("set local statement_timeout = '10s'");
+      await sweeper.query('select public.expire_organizer_listings($1::timestamptz)', [dueAt]);
+      const status = await sweeper.query('select status from public.events where id = $1', [eventId]);
+      const audit = await sweeper.query(
+        "select count(*)::int as n from public.audit_log where event_id = $1 and action = 'listing_expired'", [eventId]);
+      return { label, status: status.rows[0].status, expiredAudits: audit.rows[0].n };
+    } finally {
+      await sweeper.query('rollback');
+    }
+  }
+
+  try {
+    // Control: nobody is editing, so the event that has ended is expired.
+    assert.deepEqual(await sweepAndLook('free'), { label: 'free', status: 'expired', expiredAudits: 1 });
+
+    // The organizer starts extending the event (transaction open, lock held).
+    await editor.query('begin');
+    await editor.query('set local role authenticated');
+    await editor.query("select set_config('request.jwt.claim.sub', $1, true)", [auth.user.id]);
+    const edit = await editor.query('select public.update_organizer_event($1::jsonb) as result', [extended]);
+    assert.equal(edit.rows[0].result.ok, true, JSON.stringify(edit.rows[0].result));
+
+    // The sweeper sees the old end time, but must skip the organizer and not wait.
+    assert.deepEqual(await sweepAndLook('busy'), { label: 'busy', status: 'published', expiredAudits: 0 });
+
+    await editor.query('commit');
+    // After the commit the end is later, so the event is no longer due.
+    assert.deepEqual(await sweepAndLook('after'), { label: 'after', status: 'published', expiredAudits: 0 });
+    const stored = await service.from('events').select('status').eq('id', eventId).single();
+    assert.equal(stored.error, null);
+    assert.equal(stored.data.status, 'published', 'the extended event stays published');
+  } finally {
+    await editor.query('rollback').catch(() => {});
+    await Promise.all([editor.end().catch(() => {}), sweeper.end().catch(() => {})]);
+  }
+});
+
 /**
  * Holds the organizer's publishing lock on a direct connection, starts `call`
  * (an RPC that queues behind the lock), applies `change` in the holder's
@@ -606,5 +972,50 @@ test('a withdrawal waiting on the organizer lock is refused if access ends, but 
     assert.equal(result.ok, false, `${change.name}: ${JSON.stringify(result)}`);
     assert.equal(result.code, change.code, change.name);
     assert.deepEqual(await storedEvent(listingId), { title: input.title, status: 'published' }, change.name);
+  });
+});
+
+async function storedDeal(listingId) {
+  const { data, error } = await service.from('deals').select('title, status').eq('id', listingId).single();
+  if (error) throw error;
+  return data;
+}
+
+async function runDeals() {
+  const { data, error } = await service.from('deals').select('id').like('title', `%[${RUN}]%`);
+  if (error) throw error;
+  return data;
+}
+
+test('a deal publish or edit waiting on the organizer lock is refused if access ends meanwhile', async () => {
+  await forEachAccessChange(async (organizer, change, apply) => {
+    await resetLedger();
+    await removeRunEvents();
+    const { categoryId, location } = await categoryAndLocation(organizer);
+
+    const refused = await whileCallWaits(
+      () => publishDeal(organizer, dealInput({ title: 'Deal While Waiting', categoryId, location })),
+      apply,
+    );
+    assert.equal(refused.ok, false, `${change.name}: ${JSON.stringify(refused)}`);
+    assert.equal(refused.code, change.code, change.name);
+    assert.equal((await runDeals()).length, 0, `${change.name}: no deal`);
+    assert.equal((await ledgerRows()).length, 0, `${change.name}: no ledger row`);
+  });
+
+  await forEachAccessChange(async (organizer, change, apply) => {
+    await resetLedger();
+    const { categoryId, location } = await categoryAndLocation(organizer);
+    const input = dealInput({ title: 'Deal Edit While Waiting', categoryId, location });
+    const published = await publishDeal(organizer, input);
+    assert.equal(published.ok, true, JSON.stringify(published));
+
+    const result = await whileCallWaits(
+      () => updateDeal(organizer, published.listingId, { ...input, title: `Deal Edited While Waiting [${RUN}]` }),
+      apply,
+    );
+    assert.equal(result.ok, false, `${change.name}: ${JSON.stringify(result)}`);
+    assert.equal(result.code, change.code, change.name);
+    assert.deepEqual(await storedDeal(published.listingId), { title: input.title, status: 'published' }, change.name);
   });
 });
