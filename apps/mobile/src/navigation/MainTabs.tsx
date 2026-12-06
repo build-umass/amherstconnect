@@ -1,3 +1,4 @@
+import { headerTitleStyle, tabBarLabelStyle } from '../constants/typography';
 import React from 'react';
 import { Lucide } from '@react-native-vector-icons/lucide';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
@@ -16,6 +17,8 @@ export default function MainTabs() {
     <Tab.Navigator screenOptions={({ route }) => ({
       tabBarActiveTintColor: '#98190B',
       tabBarInactiveTintColor: '#777777',
+      tabBarLabelStyle,
+      headerTitleStyle,
       tabBarIcon: ({ color, size }) => {
         const name =
           route.name === 'Home' ? 'house' :

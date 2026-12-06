@@ -37,6 +37,7 @@ function loadMainTabs(organizerEnabled) {
     '../screens/main/DealsScreen': stub(),
     './OrganizerStack': { default: OrganizerStackStub, __esModule: true },
     '../constants/features': { ORGANIZER_TAB_ENABLED: organizerEnabled, INTERESTS_ENABLED: false },
+    '../constants/typography': { headerTitleStyle: {}, headerBackTitleStyle: {}, tabBarLabelStyle: {} },
   });
 }
 
@@ -46,6 +47,7 @@ const OrganizerStack = loadComponent('../src/navigation/OrganizerStack.tsx', {
   '@react-navigation/native-stack': { createNativeStackNavigator: () => ({ Navigator, Screen }) },
   '../screens/organizer/OrganizerHomeScreen': { default: OrganizerHomeScreen, __esModule: true },
   '../screens/organizer/NewListingScreen': { default: NewListingScreen, __esModule: true },
+  '../constants/typography': { headerTitleStyle: {}, headerBackTitleStyle: {}, tabBarLabelStyle: {} },
 });
 
 const screens = (navigator) => React.Children.toArray(navigator.props.children).map((child) => child.props);

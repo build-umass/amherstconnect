@@ -1,5 +1,13 @@
+import { Text } from '../../components/AppText';
+import { fonts, fontSizes } from '../../constants/typography';
 import React, { useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, Alert, ActivityIndicator } from 'react-native';
+import {
+  View,
+  StyleSheet,
+  TouchableOpacity,
+  Alert,
+  ActivityIndicator,
+} from 'react-native';
 import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { AuthStackParamList } from '../../types/navigation';
@@ -66,13 +74,13 @@ export default function ConfirmEmailScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#fff', paddingHorizontal: 24, paddingTop: 60 },
-  heading: { fontSize: 24, fontWeight: '700', marginBottom: 16, color: '#1a1a1a' },
-  body: { fontSize: 16, color: '#333', lineHeight: 23, marginBottom: 12 },
-  email: { fontWeight: '700' },
-  hint: { fontSize: 14, color: '#777', marginBottom: 32 },
+  heading: { fontSize: fontSizes.s24, fontFamily: fonts.bold, marginBottom: 16, color: '#1a1a1a' },
+  body: { fontSize: fontSizes.s16, color: '#333', lineHeight: 23, marginBottom: 12 },
+  email: { fontFamily: fonts.bold },
+  hint: { fontSize: fontSizes.s14, color: '#777', marginBottom: 32 },
   secondary: { borderWidth: 1, borderColor: '#881c1c', borderRadius: 10, paddingVertical: 14, alignItems: 'center', marginBottom: 12, minHeight: 50, justifyContent: 'center' },
   spaced: { marginTop: 20 },
-  secondaryText:{ color: '#881c1c', fontSize: 16, fontWeight: '600' },
+  secondaryText:{ color: '#881c1c', fontSize: fontSizes.s16, fontFamily: fonts.semibold },
   primary: { backgroundColor: '#881c1c', borderRadius: 10, paddingVertical: 16, alignItems: 'center' },
-  primaryText: { color: '#fff', fontSize: 17, fontWeight: '600' },
+  primaryText: { color: '#fff', fontSize: fontSizes.s17, fontFamily: fonts.semibold },
 });

@@ -1,6 +1,12 @@
+import { Text } from './AppText';
+import { fonts, fontSizes } from '../constants/typography';
 
 import React from 'react';
-import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
+import {
+  View,
+  StyleSheet,
+  TouchableOpacity,
+} from 'react-native';
 import { Lucide } from '@react-native-vector-icons/lucide';
 import { EventCardProps, EventCategory } from '../types/event';
 
@@ -58,17 +64,21 @@ export default function EventCard({ event, onPress }: EventCardProps) {
           {event.title}
         </Text>
 
-        <View style={styles.metaRow}>
-          <Lucide name="calendar" size={13} color="#666" />
-          <Text style={styles.meta}>{event.date}</Text>
-          <Text style={styles.meta}>·</Text>
-          <Lucide name="clock" size={13} color="#666" />
-          <Text style={styles.meta}>{event.time}</Text>
+        <View style={[styles.metaRow, styles.wrap]}>
+          <View style={styles.metaRow}>
+            <Lucide name="calendar" size={13} color="#666" />
+            <Text style={styles.meta}>{event.date}</Text>
+          </View>
+          <View style={styles.metaRow}>
+            <Text style={styles.meta}>·</Text>
+            <Lucide name="clock" size={13} color="#666" />
+            <Text style={styles.meta}>{event.time}</Text>
+          </View>
         </View>
 
         <View style={styles.metaRow}>
           <Lucide name="map-pin" size={13} color="#666" />
-          <Text style={styles.meta}>{event.location}</Text>
+          <Text style={[styles.meta, styles.location]} numberOfLines={1}>{event.location}</Text>
         </View>
       </View>
     </TouchableOpacity>
@@ -104,14 +114,14 @@ const styles = StyleSheet.create({
     gap: 2,
   },
   category: {
-    fontSize: 11,
-    fontWeight: '700',
+    fontSize: fontSizes.s11,
+    fontFamily: fonts.bold,
     textTransform: 'uppercase',
     letterSpacing: 0.4,
   },
   title: {
-    fontSize: 15,
-    fontWeight: '700',
+    fontSize: fontSizes.s15,
+    fontFamily: fonts.bold,
     color: '#1A1A1A',
   },
   metaRow: {
@@ -119,8 +129,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 4,
   },
+  wrap: {
+    flexWrap: 'wrap',
+  },
+  location: {
+    flexShrink: 1,
+  },
   meta: {
-    fontSize: 12,
+    fontSize: fontSizes.s12,
     color: '#666',
   },
 });

@@ -1,5 +1,7 @@
+import { fontSizes } from '../../constants/typography';
 import React, { useEffect, useState } from 'react';
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
+import { Text, TextInput } from '../AppText';
 import { Lucide } from '@react-native-vector-icons/lucide';
 import type { VenueOption } from '../../types/listing';
 import { LISTING_COLORS as C, formStyles } from './formStyles';
@@ -97,6 +99,6 @@ const styles = StyleSheet.create({
     borderBottomColor: C.border,
   },
   itemText: { flex: 1 },
-  name: { fontSize: 14, color: C.text },
-  address: { fontSize: 12, color: C.muted },
+  name: { fontSize: fontSizes.s14, color: C.text },
+  address: { fontSize: fontSizes.s12, color: C.muted },
 });

@@ -34,7 +34,7 @@ function loadNavigators(interestsEnabled) {
   const AuthStack = loadComponent('../src/navigation/AuthStack.tsx', {
     '@react-navigation/native-stack': {
       createNativeStackNavigator: () => ({ Navigator: NativeNavigator, Screen: NativeScreen }),
-    }, ...screens, '../constants/features': features,
+    }, ...screens, '../constants/features': features, '../constants/typography': { headerTitleStyle: {}, headerBackTitleStyle: {}, tabBarLabelStyle: {} },
   });
   const AppNavigator = loadComponent('../src/navigation/AppNavigator.tsx', {
     '@react-navigation/native': { NavigationContainer: () => null },

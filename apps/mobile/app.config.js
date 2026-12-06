@@ -73,6 +73,7 @@ export default {
       },
     },
     plugins: [
+      "expo-font",
       "expo-web-browser",
       "@react-native-community/datetimepicker",
       // react-native-maps 1.29 ships its own plugin; Expo's built-in

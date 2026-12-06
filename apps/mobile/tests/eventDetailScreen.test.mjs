@@ -43,6 +43,11 @@ function load(path, imports) {
 
 const EventDetailScreen = load('../src/screens/main/EventDetailScreen.tsx', {
   'react-native': native,
+  '../../constants/typography': {
+    fonts: { regular: 'OpenSans', semibold: 'OpenSans', bold: 'OpenSans', extrabold: 'OpenSans' },
+    fontSizes: new Proxy({}, { get: (_, key) => Number(String(key).slice(1)) }),
+  },
+  '../../components/AppText': { Text: 'Text', TextInput: 'TextInput' },
   '@react-native-vector-icons/lucide': {
     Lucide: props => React.createElement('Lucide', props),
   },

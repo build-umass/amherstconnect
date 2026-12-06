@@ -1,16 +1,7 @@
+import { fonts, fontSizes } from '../../constants/typography';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import {
-  ActivityIndicator,
-  KeyboardAvoidingView,
-  Platform,
-  Pressable,
-  ScrollView,
-  type ScrollViewInstance,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from 'react-native';
+import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, type ScrollViewInstance, StyleSheet, View } from 'react-native';
+import { Text, TextInput } from '../../components/AppText';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRoute, type RouteProp } from '@react-navigation/native';
 import { Lucide } from '@react-native-vector-icons/lucide';
@@ -381,9 +372,9 @@ const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: C.background },
   center: { alignItems: 'center', justifyContent: 'center', padding: 24 },
   content: { padding: 16 },
-  title: { fontSize: 24, fontWeight: '700', color: C.text, marginBottom: 6 },
-  subtitle: { fontSize: 14, color: C.muted, marginBottom: 16, lineHeight: 20 },
-  bold: { fontWeight: '700', color: C.text },
+  title: { fontSize: fontSizes.s24, fontFamily: fonts.bold, color: C.text, marginBottom: 6 },
+  subtitle: { fontSize: fontSizes.s14, color: C.muted, marginBottom: 16, lineHeight: 20 },
+  bold: { fontFamily: fonts.bold, color: C.text },
   banner: {
     flexDirection: 'row',
     alignItems: 'flex-start',
@@ -394,7 +385,7 @@ const styles = StyleSheet.create({
   },
   bannerError: { backgroundColor: C.errorTint },
   bannerSuccess: { backgroundColor: C.successTint },
-  bannerText: { flex: 1, fontSize: 14, lineHeight: 20 },
+  bannerText: { flex: 1, fontSize: fontSizes.s14, lineHeight: 20 },
   post: {
     backgroundColor: C.maroon,
     borderRadius: 8,
@@ -403,9 +394,9 @@ const styles = StyleSheet.create({
     marginTop: 8,
   },
   postDisabled: { opacity: 0.5 },
-  postText: { color: '#fff', fontSize: 16, fontWeight: '600' },
-  postNote: { marginTop: 8, fontSize: 13, color: C.muted, textAlign: 'center' },
-  loadError: { fontSize: 15, color: C.text, marginBottom: 12 },
+  postText: { color: '#fff', fontSize: fontSizes.s16, fontFamily: fonts.semibold },
+  postNote: { marginTop: 8, fontSize: fontSizes.s13, color: C.muted, textAlign: 'center' },
+  loadError: { fontSize: fontSizes.s15, color: C.text, marginBottom: 12 },
   retry: { borderWidth: 1, borderColor: C.maroon, borderRadius: 8, paddingVertical: 8, paddingHorizontal: 16 },
-  retryText: { color: C.maroon, fontWeight: '600' },
+  retryText: { color: C.maroon, fontFamily: fonts.semibold },
 });

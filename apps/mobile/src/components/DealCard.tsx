@@ -1,6 +1,12 @@
+import { Text } from './AppText';
+import { fonts, fontSizes } from '../constants/typography';
 
 import React from 'react';
-import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
+import {
+  View,
+  TouchableOpacity,
+  StyleSheet,
+} from 'react-native';
 import { Lucide } from '@react-native-vector-icons/lucide';
 import { Deal } from '../types/deal';
 import { formatDealExpiry } from '../utils/dateTime';
@@ -115,8 +121,8 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
   },
   categoryLabel: {
-    fontSize: 11,
-    fontWeight: '700',
+    fontSize: fontSizes.s11,
+    fontFamily: fonts.bold,
     letterSpacing: 0.5,
   },
   expiryBadge: {
@@ -125,23 +131,23 @@ const styles = StyleSheet.create({
     gap: 2,
   },
   expiryText: {
-    fontSize: 11,
-    fontWeight: '600',
+    fontSize: fontSizes.s11,
+    fontFamily: fonts.semibold,
     color: '#E53935',
   },
   endsText: {
-    fontSize: 11,
+    fontSize: fontSizes.s11,
     color: '#888',
-    fontWeight: '500',
+    fontFamily: fonts.semibold,
   },
   offerTitle: {
-    fontSize: 15,
-    fontWeight: '700',
+    fontSize: fontSizes.s15,
+    fontFamily: fonts.bold,
     color: '#1A1A1A',
     lineHeight: 20,
   },
   businessName: {
-    fontSize: 13,
+    fontSize: fontSizes.s13,
     color: '#888',
     marginTop: 2,
   },
@@ -154,7 +160,7 @@ const styles = StyleSheet.create({
   },
   claimText: {
     color: '#fff',
-    fontSize: 13,
-    fontWeight: '700',
+    fontSize: fontSizes.s13,
+    fontFamily: fonts.bold,
   },
 });

@@ -1,5 +1,7 @@
+import { fonts, fontSizes } from '../../constants/typography';
 import React from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
+import { Text } from '../AppText';
 import { Lucide } from '@react-native-vector-icons/lucide';
 import type { CategoryOption } from '../../types/listing';
 import { LISTING_COLORS as C } from './formStyles';
@@ -54,6 +56,6 @@ const styles = StyleSheet.create({
     backgroundColor: C.surface,
   },
   chipSelected: { backgroundColor: C.maroonTint, borderColor: C.maroon },
-  chipText: { fontSize: 14, color: C.text },
-  chipTextSelected: { color: C.maroon, fontWeight: '600' },
+  chipText: { fontSize: fontSizes.s14, color: C.text },
+  chipTextSelected: { color: C.maroon, fontFamily: fonts.semibold },
 });

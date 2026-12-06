@@ -1,5 +1,13 @@
+import { Text, TextInput } from '../../components/AppText';
+import { fonts, fontSizes } from '../../constants/typography';
 import React, { useState } from 'react';
-import { View, Text, TextInput, StyleSheet, TouchableOpacity, ActivityIndicator, Alert } from 'react-native';
+import {
+  View,
+  StyleSheet,
+  TouchableOpacity,
+  ActivityIndicator,
+  Alert,
+} from 'react-native';
 import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { AuthStackParamList } from '../../types/navigation';
@@ -132,16 +140,16 @@ export default function LoginScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#fff', paddingHorizontal: 24, paddingTop: 60 },
-  heading: { fontSize: 24, fontWeight: '700', marginBottom: 24 },
-  input: { borderWidth: 1, borderColor: '#ddd', borderRadius: 10, padding: 14, fontSize: 16, marginBottom: 12 },
+  heading: { fontSize: fontSizes.s24, fontFamily: fonts.bold, marginBottom: 24 },
+  input: { borderWidth: 1, borderColor: '#ddd', borderRadius: 10, padding: 14, fontSize: fontSizes.s16, marginBottom: 12 },
   forgotButton: { alignSelf: 'flex-end', marginBottom: 16, minHeight: 20 },
-  forgot: { color: '#881c1c', fontSize: 14 },
+  forgot: { color: '#881c1c', fontSize: fontSizes.s14 },
   errorBox: { backgroundColor: '#fdf2f2', borderRadius: 10, padding: 12, marginBottom: 16 },
-  errorText: { color: '#8a1f1f', fontSize: 14 },
-  errorAction: { color: '#881c1c', fontSize: 14, fontWeight: '700', marginTop: 8 },
+  errorText: { color: '#8a1f1f', fontSize: fontSizes.s14 },
+  errorAction: { color: '#881c1c', fontSize: fontSizes.s14, fontFamily: fonts.bold, marginTop: 8 },
   primary: { backgroundColor: '#881c1c', borderRadius: 10, paddingVertical: 16, alignItems: 'center' },
   primaryDisabled: { opacity: 0.5 },
-  primaryText: { color: '#fff', fontSize: 17, fontWeight: '600' },
+  primaryText: { color: '#fff', fontSize: fontSizes.s17, fontFamily: fonts.semibold },
   link: { alignItems: 'center', marginTop: 16 },
-  linkText: { color: '#881c1c', fontSize: 15 },
+  linkText: { color: '#881c1c', fontSize: fontSizes.s15 },
 });

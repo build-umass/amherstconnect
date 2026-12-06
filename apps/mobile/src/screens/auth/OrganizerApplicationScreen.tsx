@@ -1,5 +1,7 @@
+import { fonts, fontSizes } from '../../constants/typography';
 import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Alert, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, TouchableOpacity, View } from 'react-native';
+import { Text, TextInput } from '../../components/AppText';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import type { RouteProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
@@ -191,28 +193,28 @@ const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#fff' },
   loading: { alignItems: 'center', flexDirection: 'row', gap: 10, justifyContent: 'center', paddingTop: 14 },
   content: { paddingHorizontal: 24, paddingTop: 28, paddingBottom: 36 },
-  heading: { color: '#1a1a1a', fontSize: 25, fontWeight: '700', marginBottom: 8 },
-  intro: { color: '#666', fontSize: 15, lineHeight: 22, marginBottom: 24 },
+  heading: { color: '#1a1a1a', fontSize: fontSizes.s24, fontFamily: fonts.bold, marginBottom: 8 },
+  intro: { color: '#666', fontSize: fontSizes.s15, lineHeight: 22, marginBottom: 24 },
   field: { marginTop: 18 },
-  label: { color: '#282828', fontSize: 15, fontWeight: '600', marginBottom: 8 },
-  input: { borderColor: '#d8d8d8', borderRadius: 10, borderWidth: 1, color: '#222', fontSize: 16, paddingHorizontal: 14, paddingVertical: 12 },
+  label: { color: '#282828', fontSize: fontSizes.s15, fontFamily: fonts.semibold, marginBottom: 8 },
+  input: { borderColor: '#d8d8d8', borderRadius: 10, borderWidth: 1, color: '#222', fontSize: fontSizes.s16, paddingHorizontal: 14, paddingVertical: 12 },
   inputError: { borderColor: '#a51c30' },
   multiline: { minHeight: 92 },
   options: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   option: { borderColor: '#d8d8d8', borderRadius: 18, borderWidth: 1, paddingHorizontal: 13, paddingVertical: 9 },
   optionSelected: { backgroundColor: '#fdf2f2', borderColor: '#881c1c' },
-  optionText: { color: '#444', fontSize: 14 },
-  optionTextSelected: { color: '#881c1c', fontWeight: '600' },
-  helper: { color: '#777', fontSize: 13, marginTop: 6 },
+  optionText: { color: '#444', fontSize: fontSizes.s14 },
+  optionTextSelected: { color: '#881c1c', fontFamily: fonts.semibold },
+  helper: { color: '#777', fontSize: fontSizes.s13, marginTop: 6 },
   privateContact: { backgroundColor: '#f7f7f7', borderRadius: 10, marginBottom: 8, padding: 14 },
-  privateEmail: { color: '#222', fontSize: 15, fontWeight: '600' },
-  counter: { color: '#777', fontSize: 12, textAlign: 'right', marginTop: 4 },
-  fieldError: { color: '#8a1f1f', fontSize: 13, marginTop: 5 },
+  privateEmail: { color: '#222', fontSize: fontSizes.s15, fontFamily: fonts.semibold },
+  counter: { color: '#777', fontSize: fontSizes.s12, textAlign: 'right', marginTop: 4 },
+  fieldError: { color: '#8a1f1f', fontSize: fontSizes.s13, marginTop: 5 },
   termsRow: { alignItems: 'center', flexDirection: 'row', gap: 10, marginTop: 22 },
   checkbox: { alignItems: 'center', borderColor: '#888', borderRadius: 4, borderWidth: 1, height: 22, justifyContent: 'center', width: 22 },
   checkboxSelected: { backgroundColor: '#881c1c', borderColor: '#881c1c' },
-  checkmark: { color: '#fff', fontWeight: '700' },
-  termsText: { color: '#444', flex: 1, fontSize: 14, lineHeight: 20 },
+  checkmark: { color: '#fff', fontFamily: fonts.bold },
+  termsText: { color: '#444', flex: 1, fontSize: fontSizes.s14, lineHeight: 20 },
   primary: { alignItems: 'center', backgroundColor: '#881c1c', borderRadius: 10, marginTop: 24, minHeight: 50, justifyContent: 'center' },
-  primaryText: { color: '#fff', fontSize: 16, fontWeight: '600' },
+  primaryText: { color: '#fff', fontSize: fontSizes.s16, fontFamily: fonts.semibold },
 });

@@ -1,5 +1,7 @@
+import { fonts, fontSizes } from '../../constants/typography';
 import React from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
+import { Text } from '../AppText';
 import { LISTING_COLORS as C } from './formStyles';
 
 interface Props {
@@ -35,10 +37,10 @@ export default function FormField({ label, helper, error, counter, counterOver, 
 
 const styles = StyleSheet.create({
   field: { marginBottom: 14 },
-  label: { fontSize: 14, fontWeight: '600', color: C.text, marginBottom: 6 },
+  label: { fontSize: fontSizes.s14, fontFamily: fonts.semibold, color: C.text, marginBottom: 6 },
   footer: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 4, gap: 8 },
-  helper: { flex: 1, fontSize: 12, color: C.muted },
-  error: { flex: 1, fontSize: 12, color: C.error },
-  counter: { fontSize: 12, color: C.muted },
-  counterOver: { color: C.error, fontWeight: '600' },
+  helper: { flex: 1, fontSize: fontSizes.s12, color: C.muted },
+  error: { flex: 1, fontSize: fontSizes.s12, color: C.error },
+  counter: { fontSize: fontSizes.s12, color: C.muted },
+  counterOver: { color: C.error, fontFamily: fonts.semibold },
 });

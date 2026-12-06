@@ -1,5 +1,7 @@
+import { fonts, fontSizes } from '../../constants/typography';
 import React, { useState } from 'react';
-import { Modal, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Modal, Platform, Pressable, StyleSheet, View } from 'react-native';
+import { Text } from '../AppText';
 import DateTimePicker, { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
 import { Lucide } from '@react-native-vector-icons/lucide';
 import {
@@ -120,5 +122,5 @@ const styles = StyleSheet.create({
   sheetBackdrop: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.3)' },
   sheet: { backgroundColor: C.surface, padding: 16, borderTopLeftRadius: 12, borderTopRightRadius: 12 },
   done: { alignSelf: 'flex-end', paddingVertical: 8, paddingHorizontal: 16 },
-  doneText: { color: C.maroon, fontSize: 16, fontWeight: '600' },
+  doneText: { color: C.maroon, fontSize: fontSizes.s16, fontFamily: fonts.semibold },
 });

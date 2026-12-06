@@ -1,3 +1,4 @@
+import { headerTitleStyle, headerBackTitleStyle } from '../constants/typography';
 import React from 'react';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import type { AuthStackParamList } from '../types/navigation';
@@ -17,7 +18,7 @@ const STEPS = INTERESTS_ENABLED ? 3 : 2;
 
 export default function AuthStack({ initialRoute }: { initialRoute?: keyof AuthStackParamList }) {
   return (
-    <Stack.Navigator initialRouteName={initialRoute ?? 'Welcome'} screenOptions={{ headerShown: false }}>
+    <Stack.Navigator initialRouteName={initialRoute ?? 'Welcome'} screenOptions={{ headerShown: false, headerTitleStyle, headerBackTitleStyle }}>
       <Stack.Screen name="Welcome" component={WelcomeScreen} />
       <Stack.Screen name="RoleSelection" component={RoleSelectionScreen} options={{ headerShown: true, title: `Step 1 of ${STEPS}` }} />
       <Stack.Screen name="SignUp" component={SignUpScreen} options={{ headerShown: true, title: `Step 2 of ${STEPS}` }} />
