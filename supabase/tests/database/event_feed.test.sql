@@ -6,6 +6,7 @@ set search_path = public, extensions;
 select no_plan();
 
 truncate
+  public.organizer_application_notifications,
   public.notification_deliveries,
   public.notification_inbox,
   public.push_devices,
