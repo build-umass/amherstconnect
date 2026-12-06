@@ -760,13 +760,14 @@ begin
       'message', 'organizerId and requestKey must be UUIDs');
   end if;
 
+  -- The same lock key as events: one publisher per organizer at a time.
+  perform pg_advisory_xact_lock(hashtextextended('organizer_publications:' || v_organizer_id::text, 0));
+
+  -- Authorize under the lock: see listing_authorize.
   v_auth := public.listing_authorize(v_organizer_id, true);
   if v_auth is not null then
     return v_auth;
   end if;
-
-  -- The same lock key as events: one publisher per organizer at a time.
-  perform pg_advisory_xact_lock(hashtextextended('organizer_publications:' || v_organizer_id::text, 0));
 
   -- Replay: a retry of an earlier call returns the original deal, even if it
   -- was withdrawn since. Runs after authorization, like publish_organizer_event.
@@ -887,12 +888,13 @@ begin
       'message', 'organizerId and listingId must be UUIDs');
   end if;
 
+  perform pg_advisory_xact_lock(hashtextextended('organizer_publications:' || v_organizer_id::text, 0));
+
+  -- Authorize under the lock: see listing_authorize.
   v_auth := public.listing_authorize(v_organizer_id, true);
   if v_auth is not null then
     return v_auth;
   end if;
-
-  perform pg_advisory_xact_lock(hashtextextended('organizer_publications:' || v_organizer_id::text, 0));
 
   -- Locking the row keeps a concurrent reviewer removal from slipping between
   -- the status check and the write. The ownership test is in the SELECT so
@@ -1035,14 +1037,15 @@ begin
       'message', 'listingType must be event or deal');
   end if;
 
+  -- Shares the publish lock, so a withdrawal and a publish at the cap are
+  -- ordered: the slot is either back before the publish counts or not at all.
+  perform pg_advisory_xact_lock(hashtextextended('organizer_publications:' || v_organizer_id::text, 0));
+
+  -- Authorize under the lock: see listing_authorize.
   v_auth := public.listing_authorize(v_organizer_id, false);
   if v_auth is not null then
     return v_auth;
   end if;
-
-  -- Shares the publish lock, so a withdrawal and a publish at the cap are
-  -- ordered: the slot is either back before the publish counts or not at all.
-  perform pg_advisory_xact_lock(hashtextextended('organizer_publications:' || v_organizer_id::text, 0));
 
   if v_type = 'event' then
     -- Only the organizer's own listing is locked; the ownership test is part

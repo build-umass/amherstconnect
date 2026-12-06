@@ -974,3 +974,48 @@ test('a withdrawal waiting on the organizer lock is refused if access ends, but 
     assert.deepEqual(await storedEvent(listingId), { title: input.title, status: 'published' }, change.name);
   });
 });
+
+async function storedDeal(listingId) {
+  const { data, error } = await service.from('deals').select('title, status').eq('id', listingId).single();
+  if (error) throw error;
+  return data;
+}
+
+async function runDeals() {
+  const { data, error } = await service.from('deals').select('id').like('title', `%[${RUN}]%`);
+  if (error) throw error;
+  return data;
+}
+
+test('a deal publish or edit waiting on the organizer lock is refused if access ends meanwhile', async () => {
+  await forEachAccessChange(async (organizer, change, apply) => {
+    await resetLedger();
+    await removeRunEvents();
+    const { categoryId, location } = await categoryAndLocation(organizer);
+
+    const refused = await whileCallWaits(
+      () => publishDeal(organizer, dealInput({ title: 'Deal While Waiting', categoryId, location })),
+      apply,
+    );
+    assert.equal(refused.ok, false, `${change.name}: ${JSON.stringify(refused)}`);
+    assert.equal(refused.code, change.code, change.name);
+    assert.equal((await runDeals()).length, 0, `${change.name}: no deal`);
+    assert.equal((await ledgerRows()).length, 0, `${change.name}: no ledger row`);
+  });
+
+  await forEachAccessChange(async (organizer, change, apply) => {
+    await resetLedger();
+    const { categoryId, location } = await categoryAndLocation(organizer);
+    const input = dealInput({ title: 'Deal Edit While Waiting', categoryId, location });
+    const published = await publishDeal(organizer, input);
+    assert.equal(published.ok, true, JSON.stringify(published));
+
+    const result = await whileCallWaits(
+      () => updateDeal(organizer, published.listingId, { ...input, title: `Deal Edited While Waiting [${RUN}]` }),
+      apply,
+    );
+    assert.equal(result.ok, false, `${change.name}: ${JSON.stringify(result)}`);
+    assert.equal(result.code, change.code, change.name);
+    assert.deepEqual(await storedDeal(published.listingId), { title: input.title, status: 'published' }, change.name);
+  });
+});

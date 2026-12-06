@@ -348,6 +348,13 @@ test('a running deal can be edited with its start left as it is', () => {
   assert.equal(ended.errors.validFrom, undefined);
 });
 
+test('an unchanged deal start keeps its stored seconds', () => {
+  const running = { currentStartsAt: '2026-11-19T05:00:12.345Z' };
+  const kept = prepareListing(dealDraft({ validFromDate: '2026-11-19' }), ids, now, running);
+  assert.equal(kept.ok, true, JSON.stringify(kept.errors));
+  assert.equal(kept.submission.input.validFrom, '2026-11-19T05:00:12.345Z');
+});
+
 test('a deal that has started cannot move its start', () => {
   // Started this morning at 08:00 New York.
   const running = { currentStartsAt: '2026-11-20T13:00:00.000Z' };

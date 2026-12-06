@@ -520,3 +520,20 @@ test('a running event keeps its start and needs a future end, as on the server',
   const extended = await repo.updateEvent(edit(posted.listingId, { startsAt: start, endsAt: '2026-12-02T20:00:00.000Z' }));
   assert.equal(extended.code, 'not_editable', 'withdrawn by now');
 });
+
+test('a running deal keeps its validFrom and needs a future validUntil, as on the server', async () => {
+  let clock = new Date('2026-12-01T15:00:00.000Z');
+  const repo = createFixtureListingRepository({ delayMs: 0, now: () => clock });
+  const live = { validFrom: '2026-12-01T05:00:00.000Z', validUntil: '2026-12-05T05:00:00.000Z' };
+  const deal = await repo.publishDeal({ ...dealFields, requestKey: 'd1', ...live });
+
+  const moved = await repo.updateDeal(dealEdit(deal.listingId, { ...live, validFrom: '2026-12-02T05:00:00.000Z' }));
+  assert.equal(moved.code, 'validation');
+  assert.equal(moved.fieldErrors.validFrom, "This deal has started, so its start date can't change.");
+  const pastEnd = await repo.updateDeal(dealEdit(deal.listingId, { ...live, validUntil: '2026-12-01T10:00:00.000Z' }));
+  assert.equal(pastEnd.fieldErrors.validUntil, 'That end time has passed. Choose a time in the future.');
+  assert.equal(repo.published[0].input.validFrom, live.validFrom, 'refused edits change nothing');
+
+  const extended = await repo.updateDeal(dealEdit(deal.listingId, { ...live, validUntil: '2026-12-09T05:00:00.000Z' }));
+  assert.equal(extended.ok, true, JSON.stringify(extended));
+});

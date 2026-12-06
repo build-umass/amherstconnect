@@ -429,8 +429,10 @@ export function prepareListing(
   } else {
     validFrom = zonedToUtc(draft.validFromDate, draft.validFromTime ?? DEFAULT_DEAL_START_TIME, zone);
     if (!validFrom) errors.validFrom = SKIPPED_TIME;
-    else if (current !== null && validFrom.getTime() === current) {
-      // Unchanged: accepted.
+    else if (current !== null && validFrom.getTime() === current - (current % MINUTE_MS)) {
+      // Unchanged: accepted. Send the stored instant back exactly (seconds
+      // included), as for an event's start.
+      validFrom = new Date(current);
     } else if (started) {
       errors.validFrom = "This deal has started, so its start date can't change.";
     } else if (draft.validFromDate < todayIn(zone, now)) {
