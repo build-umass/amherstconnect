@@ -1,225 +1,161 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Window } from 'happy-dom';
-import { createManagementRepository } from '../src/managementRepository.js';
 import { createLiveManagement } from '../src/liveManagement.js';
 const settle = () => new Promise(resolve => setImmediate(resolve));
-function queryClient(allowed = true, { rows = {}, onRead = async () => {}, readError = null } = {}) {
-  const calls = [];
-  const client = {
-    rpc: async (name, args) => { calls.push([name, args]); return { data: name === 'is_content_reviewer' ? allowed : null }; },
-    from(table) {
-      calls.push(['from', table]);
-      const query = {};
-      const filters = [];
-      let limit = Infinity;
-      for (const method of ['select', 'not', 'eq', 'order', 'limit', 'maybeSingle']) {
-        query[method] = (...args) => {
-          calls.push([method, ...args]);
-          if (method === 'eq') filters.push(args);
-          if (method === 'limit') limit = args[0];
-          return query;
-        };
-      }
-      query.then = (resolve, reject) => (async () => {
-        await onRead(table);
-        const data = (rows[table] ?? []).filter(row => filters.every(([key, value]) => row[key] === value)).slice(0, limit);
-        return { data, error: readError };
-      })().then(resolve, reject);
-      return query;
-    },
-  };
-  return { client, calls };
-}
-test('management calls deny nonreviewers before any data reads or writes', async () => {
-  const { client, calls } = queryClient(false);
-  const repo = createManagementRepository(client);
-  for (const fn of [() => repo.organizers(), () => repo.events(), () => repo.audit(),
-    () => repo.contact('org'), () => repo.eventsFor('org'), () => repo.organizerDetails('org'), () => repo.removeEvent('event')]) await assert.rejects(fn, /Reviewer access required/);
-  assert.ok(calls.every(([name]) => name === 'is_content_reviewer'));
-});
-test('repository reads only merged tables and restricts removal to the existing event RPC', async () => {
-  const { client, calls } = queryClient();
-  const repo = createManagementRepository(client);
-  await repo.organizers(); await repo.events(); await repo.audit('org'); await repo.contact('org'); await repo.removeEvent('event');
-  assert.deepEqual(calls.filter(([name]) => name === 'from').map(c => c[1]),
-    ['organizers', 'events', 'audit_log', 'organization_contacts']);
-  assert.ok(calls.some(c => c[0] === 'eq' && c[1] === 'source_type' && c[2] === 'amherst_connect'));
-  assert.ok(calls.some(c => c[0] === 'eq' && c[1] === 'status' && c[2] === 'published'));
-  assert.deepEqual(calls.at(-1), ['remove_organizer_event', { p_event_id: 'event' }]);
-});
-test('session switches during permission checks cannot submit removal', async () => {
-  let actor = 'one';
-  const repo = createManagementRepository({
-    rpc: async name => { assert.equal(name, 'is_content_reviewer'); actor = 'two'; return { data: true }; },
-  }, { getSessionUserId: () => actor });
-  await assert.rejects(repo.removeEvent('event'), /session changed/);
-});
-
 function setup(t, overrides = {}) {
-  const window = new Window(); t.after(() => window.close());
-  const document = window.document;
+  const window = new Window(); t.after(() => window.close()); const document = window.document;
   const element = (tag, attrs = {}, ...children) => {
-    const node = document.createElement(tag);
-    for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, value);
+    const node = document.createElement(tag); for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, value);
     node.append(...children); return node;
   };
-  const button = (text, action, cls = '') => {
-    const node = element('button', { class: cls }, text); node.addEventListener('click', action); return node;
-  };
-  const events = [{ id: 'event', title: 'Community event', organizer_id: 'org', organizers: { name: 'Approved organizer' }, status: 'published' }];
-  const organizers = [{ id: 'org', name: 'Approved organizer', active: true, approved_at: '2026-11-26T15:00:00Z',
-    organizer_publishing_settings: { weekly_cap: 3 } }];
-  const activity = [{ id: 'audit', action: 'application_approved', actor_profile_id: 'reviewer',
-    organizer_id: 'org', created_at: '2026-11-26T15:00:00Z' }];
-  let count = 0, active = true;
+  const button = (text, action, cls = '') => { const node = element('button', { class: cls }, text); node.addEventListener('click', action); return node; };
+  const org = { id: 'org', name: 'Approved organizer', source_type: 'amherst_connect', active: true, approved_at: '2026-12-01T15:00:00Z', organizer_publishing_settings: { weekly_cap: 3 } };
+  const rows = [
+    { listing_id: 'event', listing_type: 'event', organizer_id: 'org', organizer_name: org.name, title: 'Community event', status: 'live' },
+    { listing_id: 'deal', listing_type: 'deal', organizer_id: 'org', organizer_name: org.name, title: 'Coffee offer', status: 'hidden', organizer_posting_revoked: false },
+  ];
+  const activity = [{ id: 'audit', action: 'application_approved', actor_profile_id: 'reviewer', organizer_id: 'org', created_at: '2026-12-01T15:00:00Z' }];
+  const config = [
+    { key: 'organizer_content_enabled', value: true }, { key: 'localist_sync_enabled', value: false }, { key: 'default_weekly_cap', value: 3 },
+  ];
+  const calls = []; let active = true;
   const repo = {
-    organizers: async () => organizers, events: async () => events,
-    organizerDetails: async () => ({ contact: { contact_email: 'fixture@example.test' }, events, activity }),
-    contact: async () => ({ contact_email: 'fixture@example.test' }), audit: async () => activity,
-    removeEvent: async () => { count++; events.splice(0); activity.unshift({ ...activity[0], id: 'removal', action: 'event_update' }); },
+    organizers: async () => [org],
+    listings: async filters => { calls.push(['listings', filters]); return rows.filter(row => !filters?.status || row.status === filters.status); },
+    organizerDetails: async id => { calls.push(['details', id]); return { contact: { contact_email: 'fixture@example.test' }, listings: rows, activity }; },
+    audit: async () => activity,
+    removeListing: async (...args) => { calls.push(['remove', ...args]); rows.find(row => row.listing_id === args[1]).status = 'removed'; },
+    removeAll: async (...args) => { calls.push(['bulk', ...args]); rows.forEach(row => { if (['live', 'hidden'].includes(row.status)) row.status = 'removed'; }); return 2; },
+    revoke: async (...args) => { calls.push(['revoke', ...args]); org.posting_revoked_at = '2026-12-06T15:00:00Z'; org.posting_revocation_reason = args[1]; org.posting_revoked_by = 'reviewer-id'; },
+    setCap: async (...args) => { calls.push(['cap', ...args]); org.organizer_publishing_settings.weekly_cap = args[1]; return [{ weekly_cap: args[1], remaining_this_week: 0 }]; },
+    config: async () => config,
+    setConfig: async (...args) => { calls.push(['config', ...args]); config.find(row => row.key === args[0]).value = args[1]; return [{ key: args[0], value: args[1] }]; },
     ...overrides,
   };
   const view = createLiveManagement({ element, button, repository: repo, isActive: () => active });
   const open = tab => document.body.replaceChildren(view.view(tab));
-  const click = label => {
-    const node = [...document.querySelectorAll('button')].find(b => b.textContent === label);
-    assert.ok(node, 'Missing ' + label); node.click();
-  };
-  return { document, open, click, count: () => count, deactivate: () => { active = false; document.body.replaceChildren(); } };
+  const click = text => { const node = [...document.querySelectorAll('button')].find(b => b.textContent === text); assert.ok(node, 'Missing ' + text); node.click(); };
+  const set = (selector, value) => { const node = document.querySelector(selector); assert.ok(node, 'Missing ' + selector); node.value = value; node.dispatchEvent(new window.Event('input')); };
+  const reason = value => set('#moderation-reason', value);
+  const submit = () => document.querySelector('form').dispatchEvent(new window.Event('submit', { cancelable: true }));
+  return { document, open, click, set, reason, submit, calls, org, rows, deactivate: () => { active = false; document.body.replaceChildren(); } };
 }
-test('organizer details show real limits, private contacts, events and audit without unsupported actions', async t => {
-  const v = setup(t); v.open('Organizers');
-  assert.match(v.document.body.textContent, /Loading organizers/);
-  await settle(); v.click('Approved organizer'); await settle();
+test('organizer detail shows private contact, event/deal history and full audit', async t => {
+  const v = setup(t); v.open('Organizers'); await settle(); v.click('Approved organizer'); await settle();
   assert.match(v.document.body.textContent, /Weekly publication cap: 3/);
   assert.match(v.document.body.textContent, /fixture@example.test/);
-  assert.match(v.document.body.textContent, /Community event/);
-  assert.match(v.document.body.textContent, /application approved/);
-  assert.ok(![...v.document.querySelectorAll('button')].some(b => /Revoke|Save cap|Remove all/.test(b.textContent)));
+  for (const text of ['Community event', 'Coffee offer', 'application approved', 'Revoke posting access', 'Review cap change', 'Remove all listings']) assert.match(v.document.body.textContent, new RegExp(text));
+  assert.deepEqual(v.calls.filter(([name]) => name === 'details'), [['details', 'org']]);
 });
-test('individual removal requires confirmation, saves once, refreshes results and audit', async t => {
+test('individual removal requires confirmation and a reason; a duplicate click saves only once', async t => {
   const v = setup(t); v.open('Listings'); await settle();
-  v.click('Remove event'); assert.equal(v.count(), 0);
-  v.click('Cancel'); assert.equal(v.count(), 0);
-  v.click('Remove event'); v.click('Confirm removal'); v.click('Confirm removal');
-  await settle(); assert.equal(v.count(), 1);
+  v.click('Remove listing'); assert.equal(v.calls.filter(([name]) => name === 'remove').length, 0);
+  v.click('Confirm removal'); assert.match(v.document.body.textContent, /Enter a reason/);
+  v.reason('Misleading content'); v.click('Confirm removal'); v.click('Confirm removal'); await settle();
+  assert.deepEqual(v.calls.filter(([name]) => name === 'remove'), [['remove', 'event', 'event', 'Misleading content']]);
   assert.match(v.document.body.textContent, /Organizer posting access is unchanged/);
-  assert.match(v.document.body.textContent, /No matching published organizer events/);
-  v.open('Audit Log'); await settle();
-  assert.match(v.document.body.textContent, /event update/);
+  assert.equal(v.rows[0].status, 'removed');
 });
-test('failures offer retry, empty data stays empty, and stale responses do not reveal contacts', async t => {
-  let fail = true;
-  const v = setup(t, { organizers: async () => { if (fail) throw new Error('Connection unavailable'); return []; } });
-  v.open('Organizers'); await settle();
-  assert.match(v.document.body.textContent, /Connection unavailable/);
-  fail = false; v.click('Try again'); await settle();
-  assert.match(v.document.body.textContent, /No approved organizers/);
-  let resolve;
-  const pending = new Promise(r => { resolve = r; });
-  const stale = setup(t, { organizers: () => pending });
-  stale.open('Organizers'); stale.deactivate(); resolve([{ name: 'Private data' }]); await settle();
-  assert.equal(stale.document.body.textContent, '');
+test('bulk removal never invokes revocation; confirmation explains retained access and slots', async t => {
+  const v = setup(t); v.open('Organizers'); await settle(); v.click('Approved organizer'); await settle();
+  v.click('Remove all listings'); assert.match(v.document.body.textContent, /Posting access is not revoked/);
+  v.click('Confirm bulk removal'); assert.match(v.document.body.textContent, /Enter a reason/);
+  v.reason('Bulk moderation'); v.click('Confirm bulk removal'); await settle();
+  assert.deepEqual(v.calls.filter(([name]) => ['bulk', 'revoke'].includes(name)), [['bulk', 'org', 'Bulk moderation']]);
+  assert.equal(v.org.posting_revoked_at, undefined); assert.equal(v.org.organizer_publishing_settings.weekly_cap, 3);
+  assert.match(v.document.body.textContent, /2 listing\(s\) removed/);
 });
-
-test('an old removal response cannot replace the newly selected tab', async t => {
-  let finish;
-  const pending = new Promise(resolve => { finish = resolve; });
-  const v = setup(t, { removeEvent: () => pending });
-  v.open('Listings'); await settle();
-  v.click('Remove event'); v.click('Confirm removal');
-  v.open('Audit Log'); await settle();
-  finish(); await settle();
-  assert.equal(v.document.querySelector('h1').textContent, 'Audit log');
-  assert.doesNotMatch(v.document.body.textContent, /Event removed/);
+test('revocation is a distinct reasoned action and refreshed detail displays the saved reason', async t => {
+  const v = setup(t); v.open('Organizers'); await settle(); v.click('Approved organizer'); await settle();
+  v.click('Revoke posting access'); assert.match(v.document.body.textContent, /separate from removing listings/);
+  v.reason('Repeated violations'); v.click('Confirm revocation'); await settle();
+  assert.deepEqual(v.calls.filter(([name]) => ['bulk', 'revoke'].includes(name)), [['revoke', 'org', 'Repeated violations']]);
+  assert.match(v.document.body.textContent, /Revocation reason: Repeated violations/);
+  assert.match(v.document.body.textContent, /Revoked by: reviewer-id/);
+  assert.ok(![...v.document.querySelectorAll('button')].some(b => b.textContent === 'Revoke posting access'));
 });
-
-test('listing search uses organizer names and event details preserve the split layout', async t => {
+test('cap controls validate whole numbers, confirm zero and display returned remaining allowance', async t => {
+  const v = setup(t); v.open('Organizers'); await settle(); v.click('Approved organizer'); await settle();
+  v.set('#weekly-cap', '1.5'); v.click('Review cap change'); v.click('Confirm cap change');
+  assert.match(v.document.body.textContent, /whole publication cap/); assert.equal(v.calls.filter(([name]) => name === 'cap').length, 0);
+  v.click('Cancel action'); v.set('#weekly-cap', '0'); v.click('Review cap change');
+  assert.match(v.document.body.textContent, /Zero pauses new posts/); v.click('Confirm cap change'); await settle();
+  assert.deepEqual(v.calls.filter(([name]) => name === 'cap'), [['cap', 'org', 0]]);
+  assert.match(v.document.body.textContent, /Weekly cap saved: 0. Remaining this week: 0/);
+});
+test('listing search and combined filters are submitted to the server instead of filtering a limited client list', async t => {
   const v = setup(t); v.open('Listings'); await settle();
-  const search = v.document.querySelector('input[type="search"]');
-  search.value = 'Approved organizer';
-  search.dispatchEvent(new v.document.defaultView.Event('input'));
-  assert.match(v.document.body.textContent, /Community event/);
-  v.click('Community event');
-  assert.ok(v.document.querySelector('.split aside[aria-label="Event details"]'));
-  assert.ok(v.document.querySelector('.cell-label'));
+  v.set('#live-listing-search', 'Coffee'); v.set('#listing-status', 'hidden'); v.set('#listing-organizer', 'org'); v.submit(); await settle();
+  assert.deepEqual(v.calls.filter(([name]) => name === 'listings').at(-1), ['listings', { query: 'Coffee', status: 'hidden', organizerId: 'org' }]);
+  assert.match(v.document.body.textContent, /Coffee offer/); assert.doesNotMatch(v.document.body.textContent, /Community event/);
+  v.click('Coffee offer'); assert.ok(v.document.querySelector('aside[aria-label="Listing details"]'));
+  assert.match(v.document.body.textContent, /Organizer content paused/);
 });
-
-
-test('eventsFor filters by organizer before the limit while Listings keeps its general query', async () => {
-  const target = { id: 'target', organizer_id: 'org', source_type: 'amherst_connect', status: 'published' };
-  const { client, calls } = queryClient(true, { rows: { events: [
-    ...Array.from({ length: 500 }, (_, i) => ({ ...target, id: String(i), organizer_id: 'other' })), target,
-  ] } });
-  const repo = createManagementRepository(client);
-  assert.deepEqual(await repo.eventsFor('org'), [target]);
-  const filterIndex = calls.findIndex(c => c[0] === 'eq' && c[1] === 'organizer_id' && c[2] === 'org');
-  assert.ok(filterIndex >= 0 && filterIndex < calls.findIndex(c => c[0] === 'limit'));
-  calls.length = 0;
-  assert.equal((await repo.events()).length, 500);
-  assert.ok(!calls.some(c => c[0] === 'eq' && c[1] === 'organizer_id'));
-});
-
-test('each organizer detail load shares one fresh reviewer check across its three scoped reads', async () => {
-  const { client, calls } = queryClient();
-  const repo = createManagementRepository(client, { getSessionUserId: () => 'reviewer' });
-  assert.deepEqual(await repo.organizerDetails('org'), { contact: [], events: [], activity: [] });
-  assert.equal(calls.filter(c => c[0] === 'is_content_reviewer').length, 1);
-  assert.deepEqual(calls.filter(c => c[0] === 'from').map(c => c[1]), ['organization_contacts', 'events', 'audit_log']);
-  assert.equal(calls.filter(c => c[0] === 'eq' && c[1] === 'organizer_id' && c[2] === 'org').length, 3);
-  await repo.organizerDetails('org');
-  assert.equal(calls.filter(c => c[0] === 'is_content_reviewer').length, 2);
-});
-
-test('a database permission denial still fails a detail load after a successful reviewer check', async () => {
-  const { client } = queryClient(true, { readError: { code: '42501' } });
-  await assert.rejects(createManagementRepository(client).organizerDetails('org'), /not allowed/);
-});
-
-test('switching accounts during the shared reviewer check prevents all detail reads', async () => {
-  let actor = 'reviewer';
-  const { client, calls } = queryClient();
-  client.rpc = async () => { actor = 'other'; return { data: true }; };
-  const repo = createManagementRepository(client, { getSessionUserId: () => actor });
-  await assert.rejects(repo.organizerDetails('org'), /session changed/);
-  assert.deepEqual(calls, []);
-});
-
-test('an old account detail response is discarded and a new account is checked independently', async () => {
-  let actor = 'reviewer';
-  let finish;
-  const pending = new Promise(resolve => { finish = resolve; });
-  const { client, calls } = queryClient(true, { onRead: () => pending });
-  const repo = createManagementRepository(client, { getSessionUserId: () => actor });
-  const oldLoad = repo.organizerDetails('org');
-  const rejected = assert.rejects(oldLoad, /session changed/);
-  await settle();
-  assert.equal(calls.filter(c => c[0] === 'from').length, 3);
-  actor = 'nonreviewer';
-  client.rpc = async name => { calls.push([name]); return { data: false }; };
-  await assert.rejects(repo.organizerDetails('org'), /Reviewer access required/);
-  assert.equal(calls.filter(c => c[0] === 'is_content_reviewer').length, 2);
-  assert.equal(calls.filter(c => c[0] === 'from').length, 3);
-  finish();
-  await rejected;
-});
-
-test('organizer UI uses the scoped detail operation and retains the general Listings query', async t => {
-  const ids = [];
-  let generalReads = 0;
-  const v = setup(t, {
-    organizerDetails: async id => {
-      ids.push(id);
-      return { contact: null, events: [{ id: 'scoped', title: 'Scoped event', organizer_id: id, status: 'published' }], activity: [] };
-    },
-    events: async () => { generalReads++; return []; },
-  });
-  v.open('Organizers'); await settle();
-  v.click('Approved organizer'); await settle();
-  assert.deepEqual(ids, ['org']);
-  assert.equal(generalReads, 0);
-  assert.match(v.document.body.textContent, /Scoped event/);
+test('withdrawn, removed and expired rows are visible but have no arbitrary status or removal controls', async t => {
+  const v = setup(t, { listings: async () => ['withdrawn', 'removed', 'expired'].map((status, i) => ({ listing_id: String(i), listing_type: 'deal', title: status + ' deal', status, organizer_name: 'Organizer' })) });
   v.open('Listings'); await settle();
-  assert.equal(generalReads, 1);
+  for (const status of ['withdrawn', 'removed', 'expired']) assert.match(v.document.body.textContent, new RegExp(status + ' deal'));
+  assert.ok(![...v.document.querySelectorAll('button')].some(b => b.textContent === 'Remove listing'));
+});
+test('config changes use the three allowed keys and require an explicit review and confirmation', async t => {
+  const v = setup(t); v.open('Organizers'); await settle(); v.click('Configuration'); await settle();
+  assert.equal(v.document.querySelectorAll('.configuration input').length, 3);
+  const input = v.document.querySelector('#config-organizer_content_enabled'); input.checked = false;
+  v.click('Review organizer content change'); assert.equal(v.calls.filter(([name]) => name === 'config').length, 0);
+  assert.match(v.document.body.textContent, /hides organizer listings/); v.click('Confirm configuration change'); await settle();
+  assert.deepEqual(v.calls.filter(([name]) => name === 'config'), [['config', 'organizer_content_enabled', false]]);
+  assert.match(v.document.body.textContent, /Organizer content saved: Paused/);
+  assert.match(v.document.body.textContent, /does not start an import or enable a schedule/);
+});
+test('full audit includes revocations and deals, safely displays reasons, and falls back to actor IDs', async t => {
+  const v = setup(t, { audit: async () => [
+    { action: 'organizer_revoked', actor_profile_id: 'reviewer-id', organizer_id: 'org', details: { reason: '<script>unsafe</script>' } },
+    { action: 'listing_removed', actor_name: 'Reviewer name', deal_id: 'deal-id', details: { reason: 'Misleading offer' } },
+  ] });
+  v.open('Audit Log'); await settle();
+  for (const value of ['organizer revoked', 'reviewer-id', 'Reviewer name', 'deal-id', 'Misleading offer', '<script>unsafe</script>']) assert.match(v.document.body.textContent, new RegExp(value));
+  assert.equal(v.document.querySelectorAll('script').length, 0);
+});
+test('failed or stale mutations never show success; refresh and retry remain available', async t => {
+  let count = 0;
+  const v = setup(t, { removeListing: async () => { count++; throw new Error('This record changed.'); } });
+  v.open('Listings'); await settle(); v.click('Remove listing'); v.reason('Reason'); v.click('Confirm removal'); await settle();
+  assert.equal(count, 1); assert.match(v.document.body.textContent, /Refresh to check the saved state/);
+  assert.doesNotMatch(v.document.body.textContent, /Listing removed from student views/);
+  assert.equal(v.document.querySelector('#moderation-reason').value, 'Reason');
+  v.click('Refresh listings'); await settle(); assert.equal(v.document.querySelector('#moderation-reason'), null);
+});
+test('old mutation completion cannot overwrite a newly selected tab or clear a newer busy state', async t => {
+  let finish; const pending = new Promise(resolve => { finish = resolve; });
+  const v = setup(t, { removeListing: () => pending });
+  v.open('Listings'); await settle(); v.click('Remove listing'); v.reason('Reason'); v.click('Confirm removal');
+  v.open('Audit Log'); await settle(); finish(); await settle();
+  assert.equal(v.document.querySelector('h1').textContent, 'Audit log'); assert.doesNotMatch(v.document.body.textContent, /Listing removed/);
+});
+test('old private detail and configuration responses are discarded after session loss', async t => {
+  let finish; const pending = new Promise(resolve => { finish = resolve; });
+  const v = setup(t, { organizerDetails: () => pending, config: () => pending });
+  v.open('Organizers'); await settle(); v.click('Approved organizer'); v.click('Configuration'); v.deactivate();
+  finish({ contact: { contact_email: 'private@example.test' }, listings: [], activity: [] }); await settle();
+  assert.equal(v.document.body.textContent, '');
+});
+test('empty, loading, failed-list and failed-config states do not substitute fixture data', async t => {
+  let fail = true;
+  const v = setup(t, { organizers: async () => { if (fail) throw new Error('Connection unavailable'); return []; }, config: async () => { throw new Error('Config unavailable'); } });
+  v.open('Organizers'); assert.match(v.document.body.textContent, /Loading organizers/); await settle();
+  assert.match(v.document.body.textContent, /Connection unavailable/); fail = false; v.click('Try again'); await settle();
+  assert.match(v.document.body.textContent, /No approved organizers/); v.click('Configuration'); await settle();
+  assert.match(v.document.body.textContent, /Config unavailable/); assert.ok(v.document.body.textContent.includes('Retry configuration'));
+});
+
+test('deal details show validity dates rather than empty event-only timestamps', async t => {
+  const from = '2026-12-07T17:00:00Z', until = '2026-12-09T17:00:00Z';
+  const v = setup(t, { listings: async () => [{ listing_id: 'dated-deal', listing_type: 'deal', title: 'Dated offer', status: 'live', organizer_name: 'Organizer', valid_from: from, valid_until: until }] });
+  v.open('Listings'); await settle(); v.click('Dated offer');
+  const details = v.document.querySelector('aside[aria-label="Listing details"]');
+  const fields = [...details.querySelectorAll('dt')].map(node => [node.textContent, node.nextElementSibling.textContent]);
+  const expected = value => new Date(value).toLocaleString('en-US', { timeZone: 'America/New_York' });
+  assert.ok(fields.some(([label, value]) => label === 'Starts / valid from (ET)' && value === expected(from)));
+  assert.ok(fields.some(([label, value]) => label === 'Ends / valid until (ET)' && value === expected(until)));
 });

@@ -106,3 +106,18 @@ label.check { display: flex; gap: .5rem; align-items: baseline; margin: .25rem 0
   dl { grid-template-columns: 1fr; }
   dt:not(:first-child) { margin-top: .35rem; }
 }
+
+/* Live moderation uses the existing four-tab grid and detail panels. */
+.management-table { margin-top: 1rem; }
+.moderation-confirm, .configuration { margin-top: 1rem; }
+.split > .moderation-confirm { grid-column: 1 / -1; }
+.management-filters { display: flex; flex-wrap: wrap; gap: .4rem .8rem; align-items: end; margin: 1rem 0; }
+.management-filters label { width: 100%; margin-top: .25rem; }
+.management-filters input, .management-filters select { flex: 1 1 12rem; min-width: 0; }
+select { padding: .6rem; margin: .35rem 0 .55rem; border: 1px solid #b8a6a1; border-radius: .3rem; font: inherit; color: inherit; background: #fff; max-width: 100%; }
+.audit-details { overflow-wrap: anywhere; white-space: normal; }
+@media (max-width: 32rem) {
+  .management-filters { display: block; }
+  .management-filters select { width: 100%; }
+  .actions > button { max-width: 100%; }
+}
