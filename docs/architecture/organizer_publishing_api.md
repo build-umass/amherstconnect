@@ -673,6 +673,15 @@ failure is `unknown`, and `ok: false` results keep their `code`, `message` and
 - Publishing, editing and withdrawing take a per-organizer advisory lock, so
   two of these calls for the same organizer don't interleave around the cap
   check.
+- The authorization checks (signed in, kill switch, membership, posting
+  access, approved organizer) run after that lock, so a call that waited on it
+  sees a revocation or kill-switch change that committed in the meantime. They
+  take `FOR SHARE` locks on the kill-switch row, the organizer row and the
+  membership row, in that order, so a revocation or kill-switch change that
+  starts after the checks waits until the call commits. A revocation that
+  also removes listings in the same transaction should take the organizer's
+  advisory lock (`hashtextextended('organizer_publications:' || id, 0)`)
+  before updating those rows, so it can't deadlock with a publish.
 
 ## Week boundary and cap
 

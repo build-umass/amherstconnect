@@ -312,6 +312,7 @@ export type ListingSubmission =
 
 export type PreparedListing = { ok: true; submission: ListingSubmission } | { ok: false; errors: FieldErrors };
 
+const MINUTE_MS = 60 * 1000;
 const SKIPPED_TIME = "That time doesn't exist on this date because the clocks change. Choose another time.";
 
 /**
@@ -375,8 +376,10 @@ export function prepareListing(
     } else {
       startsAt = zonedToUtc(draft.startDate, draft.startTime, zone);
       if (!startsAt) errors.startsAt = SKIPPED_TIME;
-      else if (current !== null && startsAt.getTime() === current) {
-        // Unchanged: fine, even if it has passed.
+      else if (current !== null && startsAt.getTime() === current - (current % MINUTE_MS)) {
+        // Unchanged: fine, even if it has passed. The form only shows minutes,
+        // so send the stored start back exactly (seconds included) to match it.
+        startsAt = new Date(current);
       } else if (started) {
         errors.startsAt = "This event has started, so its start time can't change.";
       } else if (startsAt.getTime() <= now.getTime()) {

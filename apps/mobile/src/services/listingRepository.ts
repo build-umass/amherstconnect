@@ -195,6 +195,40 @@ export function createFixtureListingRepository(options: FixtureOptions = {}): Fi
     return Date.parse(end) <= now().getTime();
   }
 
+  /**
+   * Same rules as the server for a listing that has started: its start (an
+   * event's startsAt, a deal's validFrom) is fixed, and it needs an end in the
+   * future. Null when the edit is fine.
+   */
+  function startedEditErrors(
+    entry: (typeof published)[number],
+    input: UpdateEventInput | UpdateDealInput,
+  ): Partial<Record<string, string>> | null {
+    const moment = now().getTime();
+    const errors: Partial<Record<string, string>> = {};
+    if (entry.type === 'event') {
+      const stored = Date.parse((entry.input as PublishEventInput).startsAt);
+      if (stored > moment) return null;
+      const edit = input as UpdateEventInput;
+      if (Date.parse(edit.startsAt) !== stored) {
+        errors.startsAt = "This event has started, so its start time can't change.";
+      }
+      if (!edit.endsAt) errors.endsAt = 'An event that has started needs an end time in the future.';
+      else if (Date.parse(edit.endsAt) <= moment) errors.endsAt = 'The end must be in the future.';
+    } else {
+      const stored = Date.parse((entry.input as PublishDealInput).validFrom);
+      if (stored > moment) return null;
+      const edit = input as UpdateDealInput;
+      if (Date.parse(edit.validFrom) !== stored) {
+        errors.validFrom = "This deal has started, so its start date can't change.";
+      }
+      if (Date.parse(edit.validUntil) <= moment) {
+        errors.validUntil = 'That end time has passed. Choose a time in the future.';
+      }
+    }
+    return Object.keys(errors).length > 0 ? errors : null;
+  }
+
   /** Replaces a live listing of `type`; keeps its request key and its slot. */
   async function update(type: 'event' | 'deal', input: UpdateEventInput | UpdateDealInput): Promise<PublishResult> {
     await wait();
@@ -206,6 +240,8 @@ export function createFixtureListingRepository(options: FixtureOptions = {}): Fi
     if (hasEnded(entry)) {
       return { ...FIXTURE_ERRORS.not_editable, message: "This listing has ended, so it can't be edited." };
     }
+    const fieldErrors = startedEditErrors(entry, input);
+    if (fieldErrors) return { ok: false, code: 'validation', message: 'Some fields need changes.', fieldErrors };
     const { listingId, ...fields } = input;
     published[index] = { ...entry, input: { ...fields, requestKey: entry.input.requestKey } as typeof entry.input };
     times.get(listingId)!.updatedAt = now().toISOString();
