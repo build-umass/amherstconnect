@@ -1,6 +1,6 @@
 begin;
 
--- AC-122: Reviewer-only access to new application alerts.
+-- Reviewer-only access to new application alerts.
 -- No direct client access to the private delivery queue.
 
 create function public.reviewer_list_application_alerts(
