@@ -7,6 +7,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { createClient } from '@supabase/supabase-js';
+import pg from 'pg';
 import { localConnection } from '../../../scripts/importer/local-connection.mjs';
 
 const PASSWORD = 'password123';
@@ -285,4 +286,113 @@ test('a student who is not a member cannot publish for the organizer', async () 
   assert.equal(result.code, 'not_member');
   assert.equal((await ledgerRows()).length, 0);
   assert.equal((await runEvents()).length, 0);
+});
+
+/**
+ * Holds the organizer's publishing lock on a direct connection, starts `call`
+ * (an RPC that queues behind the lock), applies `change` in the holder's
+ * transaction while the call waits, commits, and returns the call's result.
+ */
+async function whileCallWaits(call, change) {
+  const holder = new pg.Client({ connectionString: connection.DB_URL });
+  await holder.connect();
+  try {
+    await holder.query('begin');
+    await holder.query(
+      "select pg_advisory_xact_lock(hashtextextended('organizer_publications:' || $1::text, 0))", [ORGANIZER_ID]);
+    const pending = call();
+    pending.catch(() => {});
+    const deadline = Date.now() + 10_000;
+    for (;;) {
+      const { rows } = await holder.query(
+        "select count(*)::int as n from pg_locks where locktype = 'advisory' and not granted");
+      if (rows[0].n > 0) break;
+      if (Date.now() > deadline) throw new Error('the call never queued on the organizer lock');
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    await change(holder);
+    await holder.query('commit');
+    return await pending;
+  } finally {
+    await holder.query('rollback').catch(() => {});
+    await holder.end().catch(() => {});
+  }
+}
+
+/**
+ * Ways access can end while a call waits on the organizer lock: each applies
+ * the change on the holder's connection, and `restore` undoes it.
+ */
+const ACCESS_CHANGES = [
+  {
+    name: 'posting is revoked',
+    code: 'posting_revoked',
+    apply: (db, userId) => db.query(
+      `update public.organizers
+       set posting_revoked_at = now(), posting_revoked_by = $2, posting_revocation_reason = 'Lock-wait test'
+       where id = $1`,
+      [ORGANIZER_ID, userId]),
+    restore: (db) => db.query(
+      `update public.organizers
+       set posting_revoked_at = null, posting_revoked_by = null, posting_revocation_reason = null
+       where id = $1`,
+      [ORGANIZER_ID]),
+  },
+  {
+    name: 'the membership is revoked',
+    code: 'not_member',
+    apply: (db, userId) => db.query(
+      'update public.organizer_memberships set revoked_at = now() where organizer_id = $1 and profile_id = $2',
+      [ORGANIZER_ID, userId]),
+    restore: (db, userId) => db.query(
+      'update public.organizer_memberships set revoked_at = null where organizer_id = $1 and profile_id = $2',
+      [ORGANIZER_ID, userId]),
+  },
+  {
+    name: 'the kill switch is turned off',
+    code: 'organizer_content_disabled',
+    apply: (db) => db.query(
+      "update public.app_config set value = 'false'::jsonb where key = 'organizer_content_enabled'"),
+    restore: (db) => db.query(
+      "update public.app_config set value = 'true'::jsonb where key = 'organizer_content_enabled'"),
+  },
+];
+
+/** Runs `check` for each access change, restoring access afterwards. */
+async function forEachAccessChange(check) {
+  const organizer = await signedIn(ORGANIZER_EMAIL);
+  const { data: auth, error } = await organizer.auth.getUser();
+  if (error) throw error;
+  const db = new pg.Client({ connectionString: connection.DB_URL });
+  await db.connect();
+  try {
+    for (const change of ACCESS_CHANGES) {
+      try {
+        await check(organizer, change, (holder) => change.apply(holder, auth.user.id));
+      } finally {
+        await change.restore(db, auth.user.id);
+      }
+    }
+  } finally {
+    await db.end().catch(() => {});
+  }
+}
+
+test('a publish waiting on the organizer lock is refused if access ends meanwhile', async () => {
+  await forEachAccessChange(async (organizer, change, apply) => {
+    await resetLedger();
+    const categories = await organizer.rpc('listing_categories', {});
+    const result = await whileCallWaits(
+      () => publish(organizer, eventInput({
+        categoryIds: [categories.data[0].id],
+        title: 'Revoked While Waiting',
+        location: { venueId: null, streetAddress: '3 Queue Street, Amherst, MA' },
+      })),
+      apply,
+    );
+    assert.equal(result.ok, false, `${change.name}: ${JSON.stringify(result)}`);
+    assert.equal(result.code, change.code, change.name);
+    assert.equal((await ledgerRows()).length, 0, `${change.name}: no ledger row`);
+    assert.equal((await runEvents()).length, 0, `${change.name}: no event`);
+  });
 });

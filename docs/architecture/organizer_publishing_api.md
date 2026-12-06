@@ -204,6 +204,14 @@ draft section below, not yet implemented.
   write, so the same key can be sent again after the user fixes the form.
 - Publishing takes a per-organizer advisory lock, so two publishes for the same
   organizer don't interleave around the cap check.
+- Checks 4-7 run after that lock, so a publish that waited on it sees a
+  revocation or kill-switch change that committed in the meantime. They take
+  `FOR SHARE` locks on the kill-switch row, the organizer row and the
+  membership row, in that order, so a revocation or kill-switch change that
+  starts after the checks waits until the publish commits. A revocation that
+  also removes listings in the same transaction should take the organizer's
+  advisory lock (`hashtextextended('organizer_publications:' || id, 0)`)
+  before updating those rows, so it can't deadlock with a publish.
 
 ## Week boundary and cap
 

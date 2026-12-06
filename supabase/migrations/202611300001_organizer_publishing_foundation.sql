@@ -57,11 +57,24 @@ where not exists (
   where c.id = v.id or c.slug = v.slug or lower(c.name) = lower(v.name)
 );
 
+-- Mark selectable on the same three keys the insert guards on, so a hosted
+-- row that already holds an approved name under another slug (or an approved
+-- id under another name) is picked up too.
 update public.categories
 set listing_selectable = true
-where slug in (
+where id in (
+  'f444f2aa-461f-4e0b-8c6f-6395ee98993b', '30bd3ddd-3100-4757-82a4-aa94068a8f41',
+  'd0000000-0000-4000-8000-000000000002', 'd0000000-0000-4000-8000-000000000003',
+  'a137e470-0b1a-4ce0-8c04-f7832f436f7b', '2f7aee1e-9cd3-4045-8f57-7701be5e58fc',
+  'b7ceced3-2cab-4b90-8473-f939a96d8031', 'd0000000-0000-4000-8000-000000000005'
+)
+or slug in (
   'talks-lectures', 'workshops-classes', 'arts-culture', 'sports-recreation',
   'career-networking', 'health-wellness', 'social-community', 'food-drink'
+)
+or lower(name) in (
+  'talks & lectures', 'workshops & classes', 'arts & culture', 'sports & recreation',
+  'career & networking', 'health & wellness', 'social & community', 'food & drink'
 );
 
 -- The categories an organizer can pick in the New listing form. Invoker
@@ -540,24 +553,35 @@ begin
       'message', 'Sign in to post.');
   end if;
 
+  -- One publisher per organizer at a time: the cap check and the ledger
+  -- insert below must not interleave with another publish.
+  perform pg_advisory_xact_lock(hashtextextended('organizer_publications:' || v_organizer_id::text, 0));
+
+  -- Authorization runs after the lock, so a revocation or kill-switch change
+  -- that committed while this call waited is seen. It also takes FOR SHARE
+  -- locks on the rows it reads (the kill switch, the organizer, then the
+  -- membership), so one that starts now waits for this publish to commit:
+  -- the decision holds through the writes below.
+  perform 1 from public.app_config c where c.key = 'organizer_content_enabled' for share;
   if not public.organizer_content_enabled() then
     return jsonb_build_object('ok', false, 'code', 'organizer_content_disabled',
       'message', 'Posting is temporarily unavailable.');
   end if;
 
+  select * into v_organizer from public.organizers o where o.id = v_organizer_id for share;
+
   -- Authorization never looks at profiles.role (users can set it themselves).
-  if not exists (
-    select 1
-    from public.organizer_memberships m
-    where m.organizer_id = v_organizer_id
-      and m.profile_id = v_uid
-      and m.revoked_at is null
-  ) then
+  perform 1
+  from public.organizer_memberships m
+  where m.organizer_id = v_organizer_id
+    and m.profile_id = v_uid
+    and m.revoked_at is null
+  for share;
+  if not found then
     return jsonb_build_object('ok', false, 'code', 'not_member',
       'message', 'You are not a member of this organizer.');
   end if;
 
-  select * into v_organizer from public.organizers o where o.id = v_organizer_id;
   if v_organizer.posting_revoked_at is not null then
     return jsonb_build_object('ok', false, 'code', 'posting_revoked',
       'message', 'Posting access for this organizer has been revoked.');
@@ -567,10 +591,6 @@ begin
     return jsonb_build_object('ok', false, 'code', 'not_member',
       'message', 'This organizer is not approved to post.');
   end if;
-
-  -- One publisher per organizer at a time: the cap check and the ledger
-  -- insert below must not interleave with another publish.
-  perform pg_advisory_xact_lock(hashtextextended('organizer_publications:' || v_organizer_id::text, 0));
 
   -- Replay: a retry of an earlier call returns the original listing. This
   -- runs after authorization on purpose, so a revoked user still gets the error.
