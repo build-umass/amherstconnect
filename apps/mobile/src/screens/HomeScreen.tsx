@@ -32,6 +32,15 @@ function getGreeting(date: Date = new Date()): string {
   return 'Good evening';
 }
 
+function filterChip(label: string, selected: boolean, onPress: () => void, key?: string) {
+  return (
+    <TouchableOpacity key={key} accessibilityRole="button" accessibilityState={{ selected }} activeOpacity={0.7}
+      style={[styles.filterChip, selected && styles.filterChipActive]} onPress={onPress}>
+      <Text style={[styles.filterChipText, selected && styles.filterChipTextActive]}>{label}</Text>
+    </TouchableOpacity>
+  );
+}
+
 export default function HomeScreen() {
   const { user } = useAuth();
   return <AccountHome key={user?.id ?? 'signed-out'} accountId={user?.id} />;
@@ -109,19 +118,16 @@ function AccountHome({ accountId }: { accountId?: string }) {
 
       {/* ── Category Filter ── */}
       <CategoryFilterBar categories={HOME_CATEGORIES} selected={selectedCategory} onSelect={setSelectedCategory} />
-      <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-        <TouchableOpacity accessibilityRole="button" accessibilityState={{ selected: isFree === true }} style={styles.iconBtn}
-          onPress={() => setIsFree(value => value === true ? null : true)}><Text>Free only</Text></TouchableOpacity>
-        <TouchableOpacity accessibilityRole="button" accessibilityState={{ selected: isFree === false }} style={styles.iconBtn}
-          onPress={() => setIsFree(value => value === false ? null : false)}><Text>Paid only</Text></TouchableOpacity>
-        <TouchableOpacity accessibilityRole="button" accessibilityState={{ selected: until !== null }} style={styles.iconBtn}
-          onPress={() => setUntil(value => value ? null : new Date(Date.now() + 7 * 86400000))}><Text>Next 7 days</Text></TouchableOpacity>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filterRow}>
+        {filterChip('Free only', isFree === true,
+          () => setIsFree(value => value === true ? null : true))}
+        {filterChip('Paid only', isFree === false,
+          () => setIsFree(value => value === false ? null : false))}
+        {filterChip('Next 7 days', until !== null,
+          () => setUntil(value => value ? null : new Date(Date.now() + 7 * 86400000)))}
         {organizers.map(option => (
-          <TouchableOpacity key={option.id} accessibilityRole="button" style={styles.iconBtn}
-            accessibilityState={{ selected: organizerIds.includes(option.id) }}
-            onPress={() => setOrganizerIds(ids => ids.includes(option.id) ? ids.filter(id => id !== option.id) : [...ids, option.id])}>
-            <Text>{option.name}</Text>
-          </TouchableOpacity>
+          filterChip(option.name, organizerIds.includes(option.id),
+          () => setOrganizerIds(ids => ids.includes(option.id) ? ids.filter(id => id !== option.id) : [...ids, option.id]), option.id)
         ))}
       </ScrollView>
       {organizerError && <TouchableOpacity accessibilityRole="button" onPress={() => setOrganizerRetry(value => value + 1)}>
@@ -237,6 +243,34 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 1 },
     shadowOpacity: 0.08,
     shadowRadius: 2,
+  },
+  filterRow: {
+    paddingHorizontal: 20,
+    paddingVertical: 4,
+    gap: 8,
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  filterChip: {
+    paddingHorizontal: 16,
+    paddingVertical: 7,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: '#D0D0D0',
+    backgroundColor: '#fff',
+  },
+  filterChipActive: {
+    backgroundColor: '#8B1A1A',
+    borderColor: '#8B1A1A',
+  },
+  filterChipText: {
+    fontSize: fontSizes.s13,
+    fontFamily: fonts.semibold,
+    color: '#333',
+  },
+  filterChipTextActive: {
+    color: '#fff',
+    fontFamily: fonts.bold,
   },
   iconBtnText: {
     fontSize: fontSizes.s17,
