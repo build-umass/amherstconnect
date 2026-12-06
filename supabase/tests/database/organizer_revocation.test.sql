@@ -4,7 +4,7 @@ create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 select no_plan();
 
--- AC-122: reviewer revocation, visibility, audit, and notification queue.
+-- Reviewer revocation, visibility, audit, and notification queue.
 
 insert into auth.users (id, email) values
   ('62000000-0000-4000-8000-00000000000a', 'revocation-applicant@example.test'),
@@ -22,6 +22,22 @@ values ('62000000-0000-4000-8000-00000000000c');
 create function pg_temp.as_user(p_id text)
 returns void language sql as $$
   select set_config('request.jwt.claim.sub', p_id, true);
+$$;
+
+create function pg_temp.publish_event(p_organizer_id uuid, p_title text)
+returns jsonb language sql as $$
+  select public.publish_organizer_event(jsonb_build_object(
+    'organizerId', p_organizer_id,
+    'requestKey', gen_random_uuid(),
+    'title', p_title,
+    'description', 'Revocation test event.',
+    'listingUrl', null,
+    'location', jsonb_build_object('venueId', 'c0000000-0000-4000-8000-000000000006', 'streetAddress', null),
+    'categoryIds', jsonb_build_array('d0000000-0000-4000-8000-000000000005'),
+    'startsAt', to_char((now() + interval '3 days') at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
+    'endsAt', null,
+    'timezone', 'America/New_York'
+  ));
 $$;
 
 create temp table revocation_fixture (
@@ -90,14 +106,12 @@ select ok(
   'approved applicant can manage organizer'
 );
 
-select lives_ok(
-  $$insert into public.events (organizer_id, title, primary_category_id)
-    select f.organizer_id, 'Event before revocation', c.id
-    from revocation_fixture f
-    cross join lateral (
-      select id from public.categories order by id limit 1
-    ) c$$,
-  'approved organizer can create a draft event'
+select is(
+  pg_temp.publish_event(
+    (select organizer_id from revocation_fixture), 'Event before revocation'
+  ) ->> 'ok',
+  'true',
+  'approved organizer can publish an event'
 );
 
 -- Ordinary users cannot revoke organizers.
@@ -227,15 +241,12 @@ select results_eq(
   'mobile access model reports revoked posting permission and reason'
 );
 
-select throws_ok(
-  $$insert into public.events (organizer_id, title, primary_category_id)
-    select f.organizer_id, 'Event after revocation', c.id
-    from revocation_fixture f
-    cross join lateral (
-      select id from public.categories order by id limit 1
-    ) c$$,
-  '42501', null,
-  'revoked organizer cannot create another draft event'
+select is(
+  pg_temp.publish_event(
+    (select organizer_id from revocation_fixture), 'Event after revocation'
+  ) ->> 'code',
+  'posting_revoked',
+  'revoked organizer cannot publish another event'
 );
 
 select * from finish();

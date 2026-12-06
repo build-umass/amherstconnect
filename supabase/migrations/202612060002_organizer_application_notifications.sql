@@ -1,6 +1,6 @@
 begin;
 
--- AC-122: Private queue for organizer-application alerts and
+-- Private queue for organizer-application alerts and
 -- applicant decision emails.
 --
 -- SMTP delivery is a separate deployment concern.

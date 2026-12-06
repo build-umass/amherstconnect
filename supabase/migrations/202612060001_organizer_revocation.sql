@@ -1,6 +1,6 @@
 begin;
 
--- AC-122: Record the reason on the application itself so its
+-- Record the reason on the application itself so its
 -- original applicant can read it without accessing private organizer data.
 alter table public.organizer_applications
   add column revocation_reason text;
