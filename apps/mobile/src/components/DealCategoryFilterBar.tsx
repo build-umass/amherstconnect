@@ -1,27 +1,17 @@
 import { Text } from './AppText';
 import { fonts, fontSizes } from '../constants/typography';
 import React from 'react';
-import {
-  ScrollView,
-  TouchableOpacity,
-  StyleSheet,
-} from 'react-native';
-import { DealCategory } from '../types/deal';
- 
-const CATEGORIES: Array<'All' | DealCategory> = [
-  'All',
-  'dining',
-  'coffee',
-  'retail',
-  'nightlife',
-];
- 
+import { ScrollView, TouchableOpacity, StyleSheet } from 'react-native';
+import type { DealCategoryChip } from '../services/dealFeed';
+
 interface Props {
-  selected: 'All' | DealCategory;
-  onSelect: (category: 'All' | DealCategory) => void;
+  chips: DealCategoryChip[];
+  /** null is "All". */
+  selected: string | null;
+  onSelect: (slug: string | null) => void;
 }
- 
-export default function DealCategoryFilterBar({ selected, onSelect }: Props) {
+
+export default function DealCategoryFilterBar({ chips, selected, onSelect }: Props) {
   return (
     <ScrollView
       horizontal
@@ -29,27 +19,25 @@ export default function DealCategoryFilterBar({ selected, onSelect }: Props) {
       contentContainerStyle={styles.container}
       style={styles.scrollView}
     >
-      {CATEGORIES.map((category) => {
-        const isActive = selected === category;
+      {chips.map((chip) => {
+        const isActive = selected === chip.slug;
         return (
           <TouchableOpacity
-            key={category}
+            key={chip.slug ?? 'all'}
             style={[styles.chip, isActive && styles.chipActive]}
-            onPress={() => onSelect(category)}
+            onPress={() => onSelect(chip.slug)}
             activeOpacity={0.7}
+            accessibilityRole="button"
+            accessibilityState={{ selected: isActive }}
           >
-            <Text style={[styles.chipText, isActive && styles.chipTextActive]}>
-              {category === 'All'
-                ? 'All'
-                : category.charAt(0).toUpperCase() + category.slice(1)}
-            </Text>
+            <Text style={[styles.chipText, isActive && styles.chipTextActive]}>{chip.label}</Text>
           </TouchableOpacity>
         );
       })}
     </ScrollView>
   );
 }
- 
+
 const styles = StyleSheet.create({
   container: {
     paddingHorizontal: 16,
@@ -60,8 +48,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   scrollView: {
-  flexGrow: 0,
-  flexShrink: 1,
+    flexGrow: 0,
+    flexShrink: 1,
   },
   chip: {
     paddingHorizontal: 18,
@@ -85,4 +73,3 @@ const styles = StyleSheet.create({
     fontFamily: fonts.bold,
   },
 });
- 

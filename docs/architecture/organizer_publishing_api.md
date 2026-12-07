@@ -830,8 +830,9 @@ returns
 `latitude`, `longitude`). A database error throws `DealQueryError` with
 `Could not load deals: <message>` or `Could not load the deal: <message>`, and
 a non-array response throws the same prefix with `unexpected response`.
-Malformed rows are skipped. The Deals screen (`useDeals`) still returns mock
-data until Task 4.3 swaps it.
+Malformed rows are skipped. The Deals tab (`useDeals`, via `getDealRepository()`
+in `deals.ts`) loads the whole feed once and filters it on the phone
+(`dealFeed.ts`).
 
 ## Seeded demo organizer
 
@@ -849,8 +850,6 @@ Local seed data only:
   and the organizer sees the reason in `list_my_organizer_listings`. Email
   waits for Task 1.3's `email_outbox`.
 - Deals cannot be saved by students yet, so a deal's `saveCount` is always 0.
-- The Deals screen still uses the mock data. Task 4.3 swaps it for
-  `createSupabaseDealRepository`.
 - Server-only limits (address length, category count, 400-day start window,
   30-day event duration, 366-day deal validity, 1,000-character terms,
   300-character eligibility note, venue existence) come back as `fieldErrors`

@@ -1,10 +1,7 @@
 // Student deal reads backed by Supabase RPCs (deal_feed, deal_details; see
 // docs/architecture/organizer_publishing_api.md). Row-level security decides
 // which deals a student sees, so the client never filters on status.
-//
-// Not wired into the Deals screen yet: useDeals still returns mock data.
-// To switch, call
-//   createSupabaseDealRepository((fn, args) => getSupabase().rpc(fn, args))
+// The Deals tab gets it from getDealRepository() in deals.ts.
 //
 // The functions are closures with no `this`, so they are safe to pass around unbound.
 
