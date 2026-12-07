@@ -628,6 +628,22 @@ export function publishErrorMessage(
   }
 }
 
+/**
+ * Why the form can't be sent right now, or null when it can. Edits don't use
+ * the weekly cap, so only access blocks (revoked, kill switch, not a member)
+ * stop them.
+ */
+export function formBlockedMessage(
+  context: Pick<PublishingContext, 'weeklyCap' | 'remainingThisWeek' | 'blockedCode'>,
+  editing: boolean,
+): string | null {
+  const code = context.blockedCode ?? null;
+  if (code === 'weekly_cap_reached' || (!code && context.remainingThisWeek <= 0)) {
+    return editing ? null : publishErrorMessage('weekly_cap_reached', context);
+  }
+  return code ? publishErrorMessage(code, context) : null;
+}
+
 /** Failures worth retrying with the same request key. */
 export function isRetryable(result: PublishResult): boolean {
   return !result.ok && (result.code === 'network' || result.code === 'unknown');

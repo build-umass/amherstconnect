@@ -1,6 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { draftFromListing, prepareListing, toListingUpdate } from '../src/services/listingForm.ts';
+import {
+  draftFromListing,
+  formBlockedMessage,
+  prepareListing,
+  publishErrorMessage,
+  toListingUpdate,
+} from '../src/services/listingForm.ts';
 
 const ORG_ID = 'b0000000-0000-4000-8000-000000000099';
 const LISTING_ID = '11111111-2222-4333-8444-555555555555';
@@ -237,4 +243,42 @@ test('round trip: without the edit option a started event is rejected (form uses
   const prepared = prepareListing(draftFromListing(eventListing()), { organizerId: ORG_ID, requestKey: '' }, duringEvent);
   assert.equal(prepared.ok, false);
   assert.ok(prepared.errors.startsAt);
+});
+
+// --- formBlockedMessage ---------------------------------------------------
+
+const ctx = (overrides = {}) => ({ weeklyCap: 3, remainingThisWeek: 2, blockedCode: null, ...overrides });
+
+test('formBlockedMessage: nothing blocks with listings left', () => {
+  assert.equal(formBlockedMessage(ctx(), false), null);
+  assert.equal(formBlockedMessage(ctx({ blockedCode: undefined }), false), null);
+});
+
+test('formBlockedMessage: out of listings blocks posting but not editing', () => {
+  const out = ctx({ remainingThisWeek: 0 });
+  assert.equal(formBlockedMessage(out, false), publishErrorMessage('weekly_cap_reached', out));
+  assert.equal(formBlockedMessage(out, true), null);
+});
+
+test('formBlockedMessage: the server cap code blocks posting but not editing', () => {
+  const capped = ctx({ remainingThisWeek: 0, blockedCode: 'weekly_cap_reached' });
+  assert.equal(formBlockedMessage(capped, false), publishErrorMessage('weekly_cap_reached', capped));
+  assert.equal(formBlockedMessage(capped, true), null);
+});
+
+test('formBlockedMessage: a paused organizer (cap 0) is told posting is paused', () => {
+  assert.equal(
+    formBlockedMessage(ctx({ weeklyCap: 0, remainingThisWeek: 0 }), false),
+    'Posting is paused for your organization right now.',
+  );
+});
+
+test('formBlockedMessage: access blocks stop posting and editing with their own message, not the cap text', () => {
+  for (const code of ['posting_revoked', 'organizer_content_disabled', 'not_member']) {
+    const blocked = ctx({ remainingThisWeek: 0, blockedCode: code });
+    const expected = publishErrorMessage(code, blocked);
+    assert.equal(formBlockedMessage(blocked, false), expected, code);
+    assert.equal(formBlockedMessage(blocked, true), expected, code);
+    assert.doesNotMatch(expected, /used all your listings/, code);
+  }
 });

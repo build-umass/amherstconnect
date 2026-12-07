@@ -3,7 +3,8 @@ import React, { useCallback, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { Text } from '../../components/AppText';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useFocusEffect, useRoute, type RouteProp } from '@react-navigation/native';
+import { useFocusEffect, useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
+import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { Lucide } from '@react-native-vector-icons/lucide';
 import type { OrganizerStackParamList } from '../../types/navigation';
 import type { OrganizerListing, PublishResult } from '../../types/listing';
@@ -13,11 +14,13 @@ import { summarizeListing, withdrawConfirmText } from '../../services/myListings
 import { LISTING_COLORS as C } from '../../components/listing/formStyles';
 
 type Route = RouteProp<OrganizerStackParamList, 'MyListings'>;
+type Nav = NativeStackNavigationProp<OrganizerStackParamList, 'MyListings'>;
 type Banner = { kind: 'error' | 'success'; text: string };
 
-/** The organizer's own listings, newest live ones first, with withdraw. */
+/** The organizer's own listings, live ones first, with edit and withdraw. */
 export default function MyListingsScreen() {
   const { organizerId } = useRoute<Route>().params;
+  const navigation = useNavigation<Nav>();
   const insets = useSafeAreaInsets();
   const repo = getListingRepository();
   const [listings, setListings] = useState<OrganizerListing[] | null>(null);
@@ -141,16 +144,31 @@ export default function MyListingsScreen() {
                     </Pressable>
                   </View>
                 </View>
-              ) : listing.canWithdraw ? (
+              ) : listing.canEdit || listing.canWithdraw ? (
                 <View style={styles.row}>
-                  <Pressable
-                    style={[styles.secondary, styles.flex]}
-                    onPress={() => setConfirmingId(listing.listingId)}
-                    accessibilityRole="button"
-                    accessibilityLabel={`Withdraw ${listing.title}`}
-                  >
-                    <Text style={styles.secondaryText}>Withdraw</Text>
-                  </Pressable>
+                  {listing.canEdit ? (
+                    <Pressable
+                      style={[styles.secondary, styles.flex]}
+                      onPress={() => {
+                        setBanner(null);
+                        navigation.navigate('NewListing', { organizerId, editListing: listing });
+                      }}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Edit ${listing.title}`}
+                    >
+                      <Text style={styles.secondaryText}>Edit</Text>
+                    </Pressable>
+                  ) : null}
+                  {listing.canWithdraw ? (
+                    <Pressable
+                      style={[styles.secondary, styles.flex]}
+                      onPress={() => setConfirmingId(listing.listingId)}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Withdraw ${listing.title}`}
+                    >
+                      <Text style={styles.secondaryText}>Withdraw</Text>
+                    </Pressable>
+                  ) : null}
                 </View>
               ) : null}
             </View>
