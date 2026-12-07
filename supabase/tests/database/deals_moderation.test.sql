@@ -878,6 +878,8 @@ select is((select count(*) from deal_feed(p_category_slugs => array['talks-lectu
 select is((select count(*) from deal_feed(p_search => 'zebra deal')), 1::bigint, 'search ignores case');
 select is((select count(*) from deal_feed(p_search => 'Sample Book')) >= 3, true, 'search matches the organizer name');
 select is((select count(*) from deal_feed(p_search => 'student ID')) >= 3, true, 'search matches the description');
+select is((select count(*) from deal_feed(p_search => 'Food & Drink') where title = 'Zebra Deal'), 1::bigint,
+  'search matches the category name');
 select is((select title from deal_feed(p_search => '100%')), 'Esc 100% a_c', 'a percent sign in a search is literal');
 select is((select title from deal_feed(p_search => 'a_c')), 'Esc 100% a_c', 'an underscore in a search is literal');
 select is((select count(*) from deal_feed(p_search => 'Esc')), 2::bigint, 'both Esc deals match the plain word');
@@ -887,6 +889,28 @@ select is((select count(*) from deal_feed(p_search => 'Zebra', p_limit => 0)), 1
 select is((select count(*) from deal_feed(p_search => 'Zebra', p_limit => 100000)), 3::bigint, 'a huge limit is clamped, not an error');
 select is((select count(*) from deal_feed(p_search => 'Zebra', p_offset => -5)), 3::bigint, 'a negative offset is treated as 0');
 select ok((select count(*) from deal_feed(p_limit => 100000)) <= 100, 'the limit never exceeds 100');
+reset role;
+
+-- More than one page of matching deals verifies server filters are applied
+-- before limit/offset pagination.
+select pg_temp.fixture_deal(
+  ('86000000-0000-4000-8000-' || lpad(n::text, 12, '0'))::uuid,
+  'b0000000-0000-4000-8000-000000000099',
+  'PageBeyond ' || lpad(n::text, 3, '0'),
+  'published', interval '-1 day', interval '5 days'
+)
+from generate_series(1, 105) as n;
+set local role authenticated;
+select pg_temp.as_user('a0000000-0000-4000-8000-000000000001');
+select is((select count(*) from deal_feed(p_category_slugs => array['food-drink'], p_search => 'PageBeyond', p_limit => 100)),
+  100::bigint, 'the first filtered page contains 100 deals');
+select is((select count(*) from deal_feed(p_category_slugs => array['food-drink'], p_search => 'PageBeyond', p_limit => 100, p_offset => 100)),
+  5::bigint, 'the second filtered page contains the remaining 5 deals');
+select is((select count(distinct deal_id) from (
+    select deal_id from deal_feed(p_category_slugs => array['food-drink'], p_search => 'PageBeyond', p_limit => 100)
+    union all
+    select deal_id from deal_feed(p_category_slugs => array['food-drink'], p_search => 'PageBeyond', p_limit => 100, p_offset => 100)
+  ) pages), 105::bigint, 'filtered pages contain all 105 deals without duplicates');
 reset role;
 
 -- Anonymous users get nothing.

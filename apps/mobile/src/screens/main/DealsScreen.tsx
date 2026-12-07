@@ -1,7 +1,7 @@
 import { Text, TextInput } from '../../components/AppText';
 import { fonts, fontSizes } from '../../constants/typography';
 import { Lucide } from '@react-native-vector-icons/lucide';
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   View,
   ScrollView,
@@ -15,19 +15,37 @@ import DealCard from '../../components/DealCard';
 import DealCategoryFilterBar from '../../components/DealCategoryFilterBar';
 import DealDetailsSheet from '../../components/DealDetailsSheet';
 import { useDeals } from '../../hooks/useDeals';
-import { dealCardView, dealFeedView } from '../../services/dealFeed';
+import { dealCardView, dealFeedView, type DealCategoryChip } from '../../services/dealFeed';
 import type { DealListing } from '../../types/listing';
 
 export default function DealsScreen() {
   const insets = useSafeAreaInsets();
   const [categorySlug, setCategorySlug] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
+  const [categoryChips, setCategoryChips] = useState<DealCategoryChip[]>([{ slug: null, label: 'All' }]);
   const [selectedDeal, setSelectedDeal] = useState<DealListing | null>(null);
-  const { deals, loadFailed, refreshing, refresh, retry } = useDeals();
+  const { deals, loadedFilters, loadFailed, refreshing, refresh, retry } = useDeals({ categorySlug, search: debouncedSearch });
+
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedSearch(searchQuery), 250);
+    return () => clearTimeout(timer);
+  }, [searchQuery]);
 
   const now = new Date();
   const view = dealFeedView({ deals, loadFailed, filter: { categorySlug, search: searchQuery } }, now);
   const { body } = view;
+
+  useEffect(() => {
+    const loadedUnfiltered = loadedFilters !== null && loadedFilters.categorySlug === null && loadedFilters.search === '';
+    if (loadedUnfiltered && categorySlug === null && debouncedSearch.trim() === '' && deals !== null) {
+      setCategoryChips((current) =>
+        current.length === view.chips.length && current.every((chip, index) =>
+          chip.slug === view.chips[index].slug && chip.label === view.chips[index].label,
+        ) ? current : view.chips,
+      );
+    }
+  }, [categorySlug, debouncedSearch, deals, loadedFilters, view.chips]);
 
   return (
     <View style={styles.container}>
@@ -52,7 +70,7 @@ export default function DealsScreen() {
       </View>
 
       {/* Category Filter Bar */}
-      <DealCategoryFilterBar chips={view.chips} selected={view.selectedSlug} onSelect={setCategorySlug} />
+      <DealCategoryFilterBar chips={categoryChips} selected={view.selectedSlug} onSelect={setCategorySlug} />
 
       {/* Scroll content*/}
       <ScrollView

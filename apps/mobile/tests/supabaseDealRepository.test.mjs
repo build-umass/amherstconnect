@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   createSupabaseDealRepository,
   DealQueryError,
+  listAllDeals,
   toDealListing,
   DEFAULT_DEAL_LIMIT,
 } from '../src/services/supabaseDealRepository.ts';
@@ -219,6 +220,51 @@ test('listDeals clamps the limit to 1..100 and the offset to 0 or more', async (
     calls.map((c) => [c.args.p_limit, c.args.p_offset]),
     [[1, 0], [100, 2], [7, 0], [DEFAULT_DEAL_LIMIT, 0]],
   );
+});
+
+test('listAllDeals applies server filters on every page and includes matches beyond the first 100', async () => {
+  const rows = Array.from({ length: 240 }, (_, index) => {
+    const matching = index >= 105 && index < 225;
+    const id = `00000000-0000-4000-8000-${String(index + 1).padStart(12, '0')}`;
+    return row({
+      deal_id: id,
+      title: matching ? `Free coffee ${index}` : `Other deal ${index}`,
+      category_slug: matching ? 'food-drink' : 'arts-culture',
+    });
+  });
+  const { rpc, calls } = fakeRpc((fn, args) => {
+    assert.equal(fn, 'deal_feed');
+    const filtered = rows.filter((item) =>
+      item.category_slug === args.p_category_slugs?.[0] && item.title.toLowerCase().includes(args.p_search),
+    );
+    return ok(filtered.slice(args.p_offset, args.p_offset + args.p_limit));
+  });
+  const repository = createSupabaseDealRepository(rpc);
+
+  const deals = await listAllDeals(repository, { categorySlugs: ['food-drink'], search: 'coffee' });
+
+  assert.equal(deals.length, 120);
+  assert.equal(deals[0].title, 'Free coffee 105');
+  assert.equal(deals.at(-1).title, 'Free coffee 224');
+  assert.deepEqual(calls.map(({ args }) => [args.p_category_slugs, args.p_search, args.p_limit, args.p_offset]), [
+    [['food-drink'], 'coffee', 100, 0],
+    [['food-drink'], 'coffee', 100, 100],
+  ]);
+});
+
+test('listAllDeals uses the raw row count when malformed rows are discarded', async () => {
+  const rows = Array.from({ length: 101 }, (_, index) => row({
+    deal_id: `00000000-0000-4000-8000-${String(index + 1).padStart(12, '0')}`,
+    title: index === 10 ? '' : `Deal ${index}`,
+  }));
+  const { rpc, calls } = fakeRpc((_fn, args) => ok(rows.slice(args.p_offset, args.p_offset + args.p_limit)));
+  const repository = createSupabaseDealRepository(rpc);
+
+  const deals = await listAllDeals(repository);
+
+  assert.equal(deals.length, 100);
+  assert.equal(deals.at(-1).title, 'Deal 100');
+  assert.deepEqual(calls.map(({ args }) => args.p_offset), [0, 100]);
 });
 
 test('listDeals drops malformed rows and keeps the good ones in order', async () => {

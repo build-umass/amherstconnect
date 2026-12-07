@@ -2,11 +2,13 @@ import { useCallback, useRef, useState } from 'react';
 import { useFocusEffect } from '@react-navigation/native';
 import type { DealListing } from '../types/listing';
 import { getDealRepository } from '../services/deals';
-import { MAX_DEAL_LIMIT } from '../services/supabaseDealRepository';
+import { listAllDeals } from '../services/supabaseDealRepository';
 
 export interface UseDealsResult {
   /** null until the first load finishes. */
   deals: DealListing[] | null;
+  /** Filters associated with the most recently completed successful load. */
+  loadedFilters: { categorySlug: string | null; search: string } | null;
   /** Whether the latest load failed. */
   loadFailed: boolean;
   /** A pull-to-refresh is running. */
@@ -19,10 +21,11 @@ export interface UseDealsResult {
 
 /**
  * The deals students can see, reloaded on every visit to the tab. Loads the
- * whole feed (up to MAX_DEAL_LIMIT); dealFeedView filters it on the phone.
+ * feed with server-side category/search filters, reading every RPC page.
  */
-export function useDeals(): UseDealsResult {
+export function useDeals(filters: { categorySlug: string | null; search: string }): UseDealsResult {
   const [deals, setDeals] = useState<DealListing[] | null>(null);
+  const [loadedFilters, setLoadedFilters] = useState<UseDealsResult['loadedFilters']>(null);
   const [loadFailed, setLoadFailed] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const request = useRef(0);
@@ -30,11 +33,14 @@ export function useDeals(): UseDealsResult {
   const load = useCallback((pulled: boolean) => {
     const id = ++request.current;
     if (pulled) setRefreshing(true);
-    getDealRepository()
-      .listDeals({ limit: MAX_DEAL_LIMIT })
+    listAllDeals(getDealRepository(), {
+      categorySlugs: filters.categorySlug ? [filters.categorySlug] : undefined,
+      search: filters.search,
+    })
       .then((items) => {
         if (id !== request.current) return;
         setDeals(items);
+        setLoadedFilters({ categorySlug: filters.categorySlug, search: filters.search.trim() });
         setLoadFailed(false);
       })
       .catch(() => {
@@ -43,7 +49,7 @@ export function useDeals(): UseDealsResult {
       .finally(() => {
         if (id === request.current) setRefreshing(false);
       });
-  }, []);
+  }, [filters.categorySlug, filters.search]);
 
   useFocusEffect(useCallback(() => load(false), [load]));
 
@@ -53,7 +59,7 @@ export function useDeals(): UseDealsResult {
     load(false);
   }, [load]);
 
-  return { deals, loadFailed, refreshing, refresh, retry };
+  return { deals, loadedFilters, loadFailed, refreshing, refresh, retry };
 }
 
 export default useDeals;
