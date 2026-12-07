@@ -10,10 +10,13 @@ import type {
   ListingErrorCode,
   ListingLocation,
   ListingType,
+  OrganizerListing,
   PublishDealInput,
   PublishEventInput,
   PublishResult,
   PublishingContext,
+  UpdateDealInput,
+  UpdateEventInput,
 } from '../types/listing';
 
 /** Organizer forms always read local times in this zone. */
@@ -482,6 +485,76 @@ export function validateListing(
 ): FieldErrors {
   const result = prepareListing(draft, { organizerId: '', requestKey: '' }, now, options);
   return result.ok ? {} : result.errors;
+}
+
+// ---------------------------------------------------------------------------
+// Editing
+
+/**
+ * The form, prefilled from one of my listings, with times in New York time.
+ * Pass `{ currentStartsAt: listing.startsAt }` to prepareListing when saving
+ * (a deal's startsAt is its validFrom).
+ */
+export function draftFromListing(listing: OrganizerListing): ListingDraft {
+  const local = (iso: string | null | undefined) => {
+    const ms = iso ? Date.parse(iso) : Number.NaN;
+    if (Number.isNaN(ms)) return { date: null, time: null };
+    const { date, time } = wallClockAt(ms, LISTING_TIME_ZONE);
+    return { date, time };
+  };
+  const { venueId, venueName, streetAddress } = listing.location;
+  const where =
+    venueId && venueName
+      ? { locationText: venueName, venueId }
+      : { locationText: streetAddress ?? '', venueId: null };
+  const draft: ListingDraft = {
+    ...emptyDraft(listing.listingType),
+    title: listing.title,
+    description: listing.description,
+    listingUrl: listing.listingUrl ?? '',
+    ...where,
+  };
+
+  if (listing.listingType === 'event') {
+    const start = local(listing.startsAt);
+    const end = local(listing.endsAt);
+    return {
+      ...draft,
+      categoryIds: [...listing.categoryIds],
+      startDate: start.date,
+      startTime: start.time,
+      endDate: end.date,
+      endTime: end.time,
+    };
+  }
+
+  const categoryId = listing.categoryId ?? listing.categoryIds[0];
+  const from = local(listing.validFrom ?? listing.startsAt);
+  const until = local(listing.validUntil ?? listing.endsAt);
+  return {
+    ...draft,
+    categoryIds: categoryId ? [categoryId] : [],
+    validFromDate: from.date,
+    validFromTime: from.time,
+    validUntilDate: until.date,
+    validUntilTime: until.time,
+    terms: listing.terms ?? '',
+    eligibilityNote: listing.eligibilityNote ?? '',
+  };
+}
+
+export type ListingUpdate =
+  | { type: 'event'; input: UpdateEventInput }
+  | { type: 'deal'; input: UpdateDealInput };
+
+/** What gets sent to updateEvent / updateDeal: the prepared listing without its request key. */
+export function toListingUpdate(submission: ListingSubmission, listingId: string): ListingUpdate {
+  if (submission.type === 'event') {
+    const { requestKey: _requestKey, ...input } = submission.input;
+    return { type: 'event', input: { ...input, listingId } };
+  }
+  const { requestKey: _requestKey, ...input } = submission.input;
+  return { type: 'deal', input: { ...input, listingId } };
 }
 
 // ---------------------------------------------------------------------------
