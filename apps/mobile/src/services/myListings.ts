@@ -42,8 +42,20 @@ export function listingWhenText(listing: Pick<OrganizerListing, 'listingType' | 
   return from ? `Valid from ${from}` : '';
 }
 
+/** Badge for a live listing that students can't see because the organizer's access was revoked. */
+export const HIDDEN_LABEL = 'Hidden';
+
+/** Shown above My listings when the organizer's access was revoked. */
+export const REVOKED_LISTINGS_NOTICE =
+  "Your organizer access was removed, so students can't see these listings and you can't change them.";
+
+export interface SummaryOptions {
+  /** The organizer's access was revoked: live listings are hidden from students. */
+  hidden?: boolean;
+}
+
 export interface ListingSummary {
-  /** "Event · Live" */
+  /** "Event · Live", or "Event · Hidden" for a live listing of a revoked organizer. */
   badge: string;
   when: string;
   /** Venue name or street address; empty when neither is set. */
@@ -54,11 +66,12 @@ export interface ListingSummary {
   removal: string | null;
 }
 
-export function summarizeListing(listing: OrganizerListing): ListingSummary {
+export function summarizeListing(listing: OrganizerListing, { hidden = false }: SummaryOptions = {}): ListingSummary {
   const { venueName, streetAddress } = listing.location;
   const count = listing.saveCount;
+  const status = hidden && listing.status === 'live' ? HIDDEN_LABEL : LISTING_STATUS_LABELS[listing.status];
   return {
-    badge: `${TYPE_LABELS[listing.listingType]} · ${LISTING_STATUS_LABELS[listing.status]}`,
+    badge: `${TYPE_LABELS[listing.listingType]} · ${status}`,
     when: listingWhenText(listing),
     place: venueName ?? streetAddress ?? '',
     saves: count > 0 ? `${count} save${count === 1 ? '' : 's'}` : '',

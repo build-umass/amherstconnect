@@ -1,7 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  HIDDEN_LABEL,
   LISTING_STATUS_LABELS,
+  REVOKED_LISTINGS_NOTICE,
   listingWhenText,
   summarizeListing,
   withdrawConfirmText,
@@ -110,6 +112,27 @@ test('summarizeListing: a removed listing shows the reviewer reason', () => {
     'Removed by a reviewer: Spam',
   );
   assert.equal(summarizeListing(listing({ status: 'removed' })).removal, 'Removed by a reviewer.');
+});
+
+test('summarizeListing: hidden marks live listings of a revoked organizer as Hidden', () => {
+  assert.equal(HIDDEN_LABEL, 'Hidden');
+  assert.equal(summarizeListing(listing(), { hidden: true }).badge, 'Event · Hidden');
+  assert.equal(summarizeListing(deal(), { hidden: true }).badge, 'Deal · Hidden');
+  assert.equal(summarizeListing(listing(), { hidden: false }).badge, 'Event · Live');
+});
+
+test('summarizeListing: hidden leaves ended, withdrawn and removed badges alone', () => {
+  assert.equal(summarizeListing(listing({ status: 'expired' }), { hidden: true }).badge, 'Event · Expired');
+  assert.equal(summarizeListing(listing({ status: 'withdrawn' }), { hidden: true }).badge, 'Event · Withdrawn');
+  const removed = summarizeListing(listing({ status: 'removed', removalReason: 'Spam' }), { hidden: true });
+  assert.equal(removed.badge, 'Event · Removed');
+  assert.equal(removed.removal, 'Removed by a reviewer: Spam');
+});
+
+test('REVOKED_LISTINGS_NOTICE says students cannot see the listings and they cannot be changed', () => {
+  assert.match(REVOKED_LISTINGS_NOTICE, /access was removed/);
+  assert.match(REVOKED_LISTINGS_NOTICE, /students can't see these listings/);
+  assert.match(REVOKED_LISTINGS_NOTICE, /can't change them/);
 });
 
 test('withdrawConfirmText names the listing and its type', () => {
