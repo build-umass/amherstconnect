@@ -2,5 +2,5 @@
 // The screens and saved data stay; set to true to bring the step back.
 export const INTERESTS_ENABLED = false;
 
-// Organizer tab: dev builds only for now (uses test data).
+// Organizer tab: dev builds only for now.
 export const ORGANIZER_TAB_ENABLED = __DEV__;

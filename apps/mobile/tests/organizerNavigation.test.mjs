@@ -43,10 +43,12 @@ function loadMainTabs(organizerEnabled) {
 
 const OrganizerHomeScreen = () => null;
 const NewListingScreen = () => null;
+const MyListingsScreen = () => null;
 const OrganizerStack = loadComponent('../src/navigation/OrganizerStack.tsx', {
   '@react-navigation/native-stack': { createNativeStackNavigator: () => ({ Navigator, Screen }) },
   '../screens/organizer/OrganizerHomeScreen': { default: OrganizerHomeScreen, __esModule: true },
   '../screens/organizer/NewListingScreen': { default: NewListingScreen, __esModule: true },
+  '../screens/organizer/MyListingsScreen': { default: MyListingsScreen, __esModule: true },
   '../constants/typography': { headerTitleStyle: {}, headerBackTitleStyle: {}, tabBarLabelStyle: {} },
 });
 
@@ -75,13 +77,15 @@ test('ORGANIZER_TAB_ENABLED is tied to dev builds', () => {
   assert.match(source, /export const ORGANIZER_TAB_ENABLED = __DEV__;/);
 });
 
-test('the organizer stack opens on the placeholder home, then New listing, and Back returns', () => {
+test('the organizer stack opens on the home, then New listing, and Back returns', () => {
   const stack = OrganizerStack();
   const props = screens(stack);
-  assert.deepEqual(props.map((s) => s.name), ['OrganizerHome', 'NewListing']);
+  assert.deepEqual(props.map((s) => s.name), ['OrganizerHome', 'NewListing', 'MyListings']);
   assert.equal(props[0].component, OrganizerHomeScreen);
   assert.equal(props[1].component, NewListingScreen);
   assert.equal(props[1].options.title, '');
+  assert.equal(props[2].component, MyListingsScreen);
+  assert.equal(props[2].options.title, '');
 
   const router = StackRouter({});
   const options = { routeNames: props.map((s) => s.name), routeParamList: {}, routeGetIdList: {} };
@@ -90,6 +94,20 @@ test('the organizer stack opens on the placeholder home, then New listing, and B
 
   state = router.getStateForAction(state, CommonActions.navigate('NewListing', { organizerId: 'org-1' }), options);
   assert.equal(state.routes[state.index].name, 'NewListing');
+  assert.deepEqual(state.routes[state.index].params, { organizerId: 'org-1' });
+
+  state = router.getStateForAction(state, CommonActions.goBack(), options);
+  assert.equal(state.routes[state.index].name, 'OrganizerHome');
+});
+
+test('My listings opens from the home with the organizer id, and Back returns', () => {
+  const props = screens(OrganizerStack());
+  const router = StackRouter({});
+  const options = { routeNames: props.map((s) => s.name), routeParamList: {}, routeGetIdList: {} };
+  let state = router.getInitialState(options);
+
+  state = router.getStateForAction(state, CommonActions.navigate('MyListings', { organizerId: 'org-1' }), options);
+  assert.equal(state.routes[state.index].name, 'MyListings');
   assert.deepEqual(state.routes[state.index].params, { organizerId: 'org-1' });
 
   state = router.getStateForAction(state, CommonActions.goBack(), options);

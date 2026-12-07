@@ -1,6 +1,7 @@
 import { type NavigatorScreenParams } from '@react-navigation/native';
 import type { EventDetailParams, MapHighlight } from '../services/eventDetailsView';
 import type { OrganizerApplicationDraft, OrganizerApplicationRecord } from '../services/organizerApplications';
+import type { OrganizerListing } from './listing';
 
 export type OrganizerFlowParamList = {
   OrganizerApplication: { application?: OrganizerApplicationRecord } | undefined;
@@ -37,7 +38,10 @@ export type MapStackParamList = {
 /** Organizer tab. */
 export type OrganizerStackParamList = {
   OrganizerHome: undefined;
-  NewListing: { organizerId: string };
+  /** With `editListing` the form opens prefilled and saves an edit instead of posting. */
+  NewListing: { organizerId: string; editListing?: OrganizerListing };
+  /** The organizer's own listings, with edit and withdraw. */
+  MyListings: { organizerId: string };
 };
 
 export type MainTabParamList = {

@@ -12,14 +12,17 @@ import {
   LISTING_TIME_ZONE,
   TITLE_MAX,
   charCount,
+  draftFromListing,
   emptyDraft,
   fieldErrorsFromServer,
+  formBlockedMessage,
   pickVenue,
   prepareListing,
   publishErrorMessage,
   remainingText,
   setLocationText,
   switchListingType,
+  toListingUpdate,
   todayIn,
   toggleCategory,
   validateListing,
@@ -45,17 +48,21 @@ const TYPE_OPTIONS = [
 
 const CHECK_FIELDS = 'Some fields need changes. Check the highlighted fields.';
 
+/** New listing, or with `editListing` the same form prefilled to edit a live listing. */
 export default function NewListingScreen() {
-  const { organizerId } = useRoute<Route>().params;
+  const { organizerId, editListing } = useRoute<Route>().params;
+  const editing = editListing !== undefined;
   const insets = useSafeAreaInsets();
   const repo = getListingRepository();
   const scrollRef = useRef<ScrollViewInstance>(null);
   const requestKey = useRef(newRequestKey());
+  // The stored start (an event's start, a deal's validFrom); a running listing's start can't change.
+  const savedStart = useRef(editListing?.startsAt);
 
   const [context, setContext] = useState<PublishingContext | null>(null);
   const [categories, setCategories] = useState<CategoryOption[]>([]);
   const [loadFailed, setLoadFailed] = useState(false);
-  const [draft, setDraft] = useState<ListingDraft>(() => emptyDraft('event'));
+  const [draft, setDraft] = useState<ListingDraft>(() => (editListing ? draftFromListing(editListing) : emptyDraft('event')));
   // Errors show after the first Post attempt, then update as fields change.
   const [attempted, setAttempted] = useState(false);
   const [serverErrors, setServerErrors] = useState<FieldErrors>({});
@@ -81,10 +88,11 @@ export default function NewListingScreen() {
   const set = <K extends keyof ListingDraft>(key: K) => (value: ListingDraft[K]) =>
     update((d) => ({ ...d, [key]: value }));
 
-  const errors: FieldErrors = { ...serverErrors, ...(attempted ? validateListing(draft, new Date()) : {}) };
+  const editOptions = editing ? { currentStartsAt: savedStart.current } : {};
+  const errors: FieldErrors = { ...serverErrors, ...(attempted ? validateListing(draft, new Date(), editOptions) : {}) };
   const today = todayIn(LISTING_TIME_ZONE, new Date());
   const isEvent = draft.type === 'event';
-  const outOfListings = context !== null && context.remainingThisWeek <= 0;
+  const blockedMessage = context ? formBlockedMessage(context, editing) : null;
 
   const showBanner = (b: Banner) => {
     setBanner(b);
@@ -92,9 +100,9 @@ export default function NewListingScreen() {
   };
 
   const submit = async () => {
-    if (submitting || !context) return;
+    if (submitting || !context || blockedMessage) return;
     setAttempted(true);
-    const prepared = prepareListing(draft, { organizerId, requestKey: requestKey.current }, new Date());
+    const prepared = prepareListing(draft, { organizerId, requestKey: requestKey.current }, new Date(), editOptions);
     if (!prepared.ok) {
       showBanner({ kind: 'error', text: CHECK_FIELDS });
       return;
@@ -105,10 +113,15 @@ export default function NewListingScreen() {
     let result: PublishResult;
     try {
       const { submission } = prepared;
-      result =
-        submission.type === 'event'
-          ? await repo.publishEvent(submission.input)
-          : await repo.publishDeal(submission.input);
+      if (editListing) {
+        const change = toListingUpdate(submission, editListing.listingId);
+        result = change.type === 'event' ? await repo.updateEvent(change.input) : await repo.updateDeal(change.input);
+      } else {
+        result =
+          submission.type === 'event'
+            ? await repo.publishEvent(submission.input)
+            : await repo.publishDeal(submission.input);
+      }
     } catch {
       result = { ok: false, code: 'network', message: 'Request failed' };
     }
@@ -117,6 +130,15 @@ export default function NewListingScreen() {
     if (result.ok) {
       const remaining = result.remainingThisWeek;
       setContext((c) => (c ? { ...c, remainingThisWeek: remaining } : c));
+      if (editing) {
+        // Keep the saved values in the form; the new start is now the stored one.
+        const { submission } = prepared;
+        savedStart.current = submission.type === 'event' ? submission.input.startsAt : submission.input.validFrom;
+        setAttempted(false);
+        setServerErrors({});
+        showBanner({ kind: 'success', text: 'Your changes are saved and live.' });
+        return;
+      }
       setDraft(emptyDraft(draft.type));
       setAttempted(false);
       setServerErrors({});
@@ -156,11 +178,13 @@ export default function NewListingScreen() {
         keyboardShouldPersistTaps="handled"
       >
         <Text style={styles.title} accessibilityRole="header">
-          New listing
+          {editing ? 'Edit listing' : 'New listing'}
         </Text>
         <Text style={styles.subtitle}>
-          Posting as {context.organizerName}. Your listing goes live at once.{' '}
-          <Text style={styles.bold}>{remainingText(context)}</Text>
+          {editing
+            ? `Editing as ${context.organizerName}. Changes go live at once.`
+            : `Posting as ${context.organizerName}. Your listing goes live at once.`}{' '}
+          {!editing && !context.blockedCode ? <Text style={styles.bold}>{remainingText(context)}</Text> : null}
         </Text>
 
         {banner ? (
@@ -179,13 +203,15 @@ export default function NewListingScreen() {
           </View>
         ) : null}
 
-        <FormField label="Listing type">
-          <SegmentedControl<ListingType>
-            options={TYPE_OPTIONS}
-            value={draft.type}
-            onChange={(type) => update((d) => switchListingType(d, type))}
-          />
-        </FormField>
+        {editing ? null : (
+          <FormField label="Listing type">
+            <SegmentedControl<ListingType>
+              options={TYPE_OPTIONS}
+              value={draft.type}
+              onChange={(type) => update((d) => switchListingType(d, type))}
+            />
+          </FormField>
+        )}
 
         <FormField
           label="Title"
@@ -348,21 +374,19 @@ export default function NewListingScreen() {
         ) : null}
 
         <Pressable
-          style={[styles.post, (submitting || outOfListings) && styles.postDisabled]}
+          style={[styles.post, (submitting || blockedMessage !== null) && styles.postDisabled]}
           onPress={submit}
-          disabled={submitting || outOfListings}
+          disabled={submitting || blockedMessage !== null}
           accessibilityRole="button"
-          accessibilityState={{ disabled: submitting || outOfListings, busy: submitting }}
+          accessibilityState={{ disabled: submitting || blockedMessage !== null, busy: submitting }}
         >
-          {submitting ? <ActivityIndicator color="#fff" /> : <Text style={styles.postText}>Post listing</Text>}
+          {submitting ? (
+            <ActivityIndicator color="#fff" />
+          ) : (
+            <Text style={styles.postText}>{editing ? 'Save changes' : 'Post listing'}</Text>
+          )}
         </Pressable>
-        {outOfListings ? (
-          <Text style={styles.postNote}>
-            {context.weeklyCap === 0
-              ? 'Posting is paused for your organization.'
-              : "You've used all your listings for this week."}
-          </Text>
-        ) : null}
+        {blockedMessage ? <Text style={styles.postNote}>{blockedMessage}</Text> : null}
       </ScrollView>
     </KeyboardAvoidingView>
   );
