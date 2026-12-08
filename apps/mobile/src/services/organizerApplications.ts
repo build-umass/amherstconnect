@@ -116,3 +116,9 @@ export function validateOrganizerApplication(draft: OrganizerApplicationDraft): 
   if (!draft.termsAccepted) errors.termsAccepted = 'Accept the terms to continue.';
   return errors;
 }
+
+/** Reapplication copies the answers, never the old decision or consent; never copy another account's draft. */
+export function organizerApplicationDraft(application: OrganizerApplicationRecord | undefined, accountId: string | null): OrganizerApplicationDraft {
+  if (!application || application.accountId !== accountId) return { ...EMPTY_ORGANIZER_APPLICATION };
+  return { ...application.draft, termsAccepted: application.status === 'pending' && application.draft.termsAccepted };
+}

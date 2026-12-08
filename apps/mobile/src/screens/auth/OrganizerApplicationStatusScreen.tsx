@@ -1,72 +1,56 @@
 import { fonts, fontSizes } from '../../constants/typography';
-import React, { useCallback, useState } from 'react';
+import React from 'react';
 import { ActivityIndicator, Alert, ScrollView, StyleSheet, TouchableOpacity, View } from 'react-native';
 import { Text } from '../../components/AppText';
-import { useFocusEffect, useNavigation, useRoute } from '@react-navigation/native';
-import type { RouteProp } from '@react-navigation/native';
+import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import type { AuthStackParamList, OrganizerFlowParamList, ProfileStackParamList } from '../../types/navigation';
+import type { AuthStackParamList, ProfileStackParamList } from '../../types/navigation';
 import { useAuth } from '../../contexts/AuthContext';
 import { INTERESTS_ENABLED } from '../../constants/features';
 import {
   ORGANIZER_STATUS_LABELS,
-  type OrganizerApplicationRecord,
 } from '../../services/organizerApplications';
-import {
-  loadMyOrganizerApplication,
-  withdrawMyOrganizerApplication,
-} from '../../services/organizerApplicationRepository';
+import { useOrganizerApplication } from '../../hooks/useOrganizerApplication';
 
 type Nav = NativeStackNavigationProp<AuthStackParamList, 'OrganizerApplicationStatus'>
   & NativeStackNavigationProp<ProfileStackParamList, 'OrganizerApplicationStatus'>;
-type StatusRoute = RouteProp<OrganizerFlowParamList, 'OrganizerApplicationStatus'>;
 
 export default function OrganizerApplicationStatusScreen() {
   const navigation = useNavigation<Nav>();
-  const route = useRoute<StatusRoute>();
   const { status: authStatus } = useAuth();
-  const [application, setApplication] = useState<OrganizerApplicationRecord>(route.params.application);
-  const [refreshing, setRefreshing] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { application, loading: refreshing, stale, error, refresh, withdraw } = useOrganizerApplication();
+
+  if (!application) {
+    return (
+      <View style={styles.container}>
+        {refreshing ? <ActivityIndicator color="#881c1c" /> : (
+          <>
+            <Text accessibilityRole="alert">{error ?? 'No organizer application found for your account.'}</Text>
+            <TouchableOpacity accessibilityRole="button" style={styles.refresh} onPress={() => void refresh()}>
+              <Text style={styles.refreshText}>Try again</Text>
+            </TouchableOpacity>
+          </>
+        )}
+      </View>
+    );
+  }
+  const currentApplication = application;
+  const actionsEnabled = !refreshing && !stale && !error;
   const statusLabel = ORGANIZER_STATUS_LABELS[application.status];
   const submittedAt = new Date(application.submittedAt);
   const submittedLabel = Number.isNaN(submittedAt.valueOf())
     ? 'Date unavailable'
     : submittedAt.toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' });
 
-  const refresh = useCallback(async () => {
-    setRefreshing(true);
-    setError(null);
-    try {
-      const latest = await loadMyOrganizerApplication();
-      if (latest) setApplication(latest);
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not refresh application status.');
-    } finally {
-      setRefreshing(false);
-    }
-  }, []);
-
-  useFocusEffect(useCallback(() => {
-    void refresh();
-  }, [refresh]));
-
   function editOrReapply() {
-    navigation.navigate('OrganizerApplication', { application });
+    if (actionsEnabled) navigation.navigate('OrganizerApplication', { application: currentApplication });
   }
 
   function confirmWithdraw() {
+    if (!actionsEnabled) return;
     Alert.alert('Withdraw application?', 'Your application will be withdrawn. You can submit a new one later.', [
       { text: 'Keep application', style: 'cancel' },
-      {
-        text: 'Withdraw',
-        style: 'destructive',
-        onPress: () => {
-          void withdrawMyOrganizerApplication(application.id).then(setApplication).catch(cause => {
-            Alert.alert('Could not withdraw application', cause instanceof Error ? cause.message : 'Try again in a moment.');
-          });
-        },
-      },
+      { text: 'Withdraw', style: 'destructive', onPress: () => withdraw(currentApplication.id) },
     ]);
   }
 
@@ -94,9 +78,10 @@ export default function OrganizerApplicationStatusScreen() {
             <Text style={styles.reason}>{application.reviewerNote}</Text>
           </View>
         )}
+        {stale ? <Text style={styles.error} accessibilityRole="alert">Showing the last loaded status. Refresh before making changes.</Text> : null}
         {error ? <Text style={styles.error} accessibilityRole="alert">{error}</Text> : null}
 
-        {application.status === 'pending' && (
+        {actionsEnabled && application.status === 'pending' && (
           <>
             <TouchableOpacity style={styles.primary} onPress={editOrReapply}>
               <Text style={styles.primaryText}>Edit application</Text>
@@ -106,7 +91,7 @@ export default function OrganizerApplicationStatusScreen() {
             </TouchableOpacity>
           </>
         )}
-        {(application.status === 'rejected' || application.status === 'withdrawn') && (
+        {actionsEnabled && (application.status === 'rejected' || application.status === 'withdrawn') && (
           <TouchableOpacity style={styles.primary} onPress={editOrReapply}>
             <Text style={styles.primaryText}>{application.status === 'rejected' ? 'Edit and reapply' : 'Apply again'}</Text>
           </TouchableOpacity>
