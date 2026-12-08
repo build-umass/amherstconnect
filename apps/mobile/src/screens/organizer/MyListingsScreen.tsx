@@ -10,16 +10,16 @@ import type { OrganizerStackParamList } from '../../types/navigation';
 import type { OrganizerListing, PublishResult } from '../../types/listing';
 import { getListingRepository } from '../../services/listings';
 import { publishErrorMessage } from '../../services/listingForm';
-import { summarizeListing, withdrawConfirmText } from '../../services/myListings';
+import { REVOKED_LISTINGS_NOTICE, summarizeListing, withdrawConfirmText } from '../../services/myListings';
 import { LISTING_COLORS as C } from '../../components/listing/formStyles';
 
 type Route = RouteProp<OrganizerStackParamList, 'MyListings'>;
 type Nav = NativeStackNavigationProp<OrganizerStackParamList, 'MyListings'>;
 type Banner = { kind: 'error' | 'success'; text: string };
 
-/** The organizer's own listings, live ones first, with edit and withdraw. */
+/** The organizer's own listings, live ones first, with edit and withdraw (read-only when revoked). */
 export default function MyListingsScreen() {
-  const { organizerId } = useRoute<Route>().params;
+  const { organizerId, revoked = false } = useRoute<Route>().params;
   const navigation = useNavigation<Nav>();
   const insets = useSafeAreaInsets();
   const repo = getListingRepository();
@@ -89,6 +89,13 @@ export default function MyListingsScreen() {
         My listings
       </Text>
 
+      {revoked ? (
+        <View style={[styles.banner, styles.bannerError]} accessibilityRole="alert">
+          <Lucide name="eye-off" size={18} color={C.error} />
+          <Text style={[styles.bannerText, { color: C.error }]}>{REVOKED_LISTINGS_NOTICE}</Text>
+        </View>
+      ) : null}
+
       {banner ? (
         <View
           style={[styles.banner, banner.kind === 'error' ? styles.bannerError : styles.bannerSuccess]}
@@ -109,12 +116,12 @@ export default function MyListingsScreen() {
         <Text style={styles.note}>No listings yet. Listings you post show up here.</Text>
       ) : (
         listings.map((listing) => {
-          const summary = summarizeListing(listing);
+          const summary = summarizeListing(listing, { hidden: revoked });
           const confirming = confirmingId === listing.listingId;
           const busy = busyId === listing.listingId;
           return (
             <View key={listing.listingId} style={styles.card}>
-              <Text style={[styles.badge, listing.status === 'live' && styles.badgeLive]}>{summary.badge}</Text>
+              <Text style={[styles.badge, listing.status === 'live' && !revoked && styles.badgeLive]}>{summary.badge}</Text>
               <Text style={styles.cardTitle}>{listing.title}</Text>
               {summary.when ? <Text style={styles.meta}>{summary.when}</Text> : null}
               {summary.place ? <Text style={styles.meta}>{summary.place}</Text> : null}
@@ -144,7 +151,7 @@ export default function MyListingsScreen() {
                     </Pressable>
                   </View>
                 </View>
-              ) : listing.canEdit || listing.canWithdraw ? (
+              ) : !revoked && (listing.canEdit || listing.canWithdraw) ? (
                 <View style={styles.row}>
                   {listing.canEdit ? (
                     <Pressable

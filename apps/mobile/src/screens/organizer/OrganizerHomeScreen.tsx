@@ -36,10 +36,10 @@ export default function OrganizerHomeScreen() {
   // Reload on every visit, so an approval or revocation shows without restarting.
   useFocusEffect(refresh);
 
-  const open = (target: 'NewListing' | 'MyListings', organizerId: string, source: ListingSource) => {
+  const open = (target: 'NewListing' | 'MyListings', organizerId: string, source: ListingSource, revoked = false) => {
     setListingSource(source);
     if (target === 'NewListing') navigation.navigate('NewListing', { organizerId });
-    else navigation.navigate('MyListings', { organizerId });
+    else navigation.navigate('MyListings', { organizerId, revoked });
   };
 
   const retry = () => {
@@ -67,7 +67,7 @@ export default function OrganizerHomeScreen() {
           state={load.state}
           chosenId={chosenId}
           onChoose={setChosenId}
-          onOpen={(target, organizerId) => open(target, organizerId, 'supabase')}
+          onOpen={(target, organizerId, revoked) => open(target, organizerId, 'supabase', revoked)}
         />
       )}
 
@@ -85,7 +85,8 @@ function AccessCard({
   state: OrganizerHomeState;
   chosenId: string | null;
   onChoose: (organizerId: string) => void;
-  onOpen: (target: 'NewListing' | 'MyListings', organizerId: string) => void;
+  /** `revoked` opens My listings read-only, with live listings shown as hidden. */
+  onOpen: (target: 'NewListing' | 'MyListings', organizerId: string, revoked?: boolean) => void;
 }) {
   if (state.kind === 'not_organizer') {
     return (
@@ -115,7 +116,7 @@ function AccessCard({
         {revoked ? (
           <Pressable
             style={styles.secondary}
-            onPress={() => onOpen('MyListings', organizer.organizerId)}
+            onPress={() => onOpen('MyListings', organizer.organizerId, true)}
             accessibilityRole="button"
           >
             <Text style={styles.secondaryText}>View my listings</Text>

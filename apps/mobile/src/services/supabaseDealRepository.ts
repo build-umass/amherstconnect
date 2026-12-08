@@ -1,10 +1,7 @@
 // Student deal reads backed by Supabase RPCs (deal_feed, deal_details; see
 // docs/architecture/organizer_publishing_api.md). Row-level security decides
 // which deals a student sees, so the client never filters on status.
-//
-// Not wired into the Deals screen yet: useDeals still returns mock data.
-// To switch, call
-//   createSupabaseDealRepository((fn, args) => getSupabase().rpc(fn, args))
+// The Deals tab gets it from getDealRepository() in deals.ts.
 //
 // The functions are closures with no `this`, so they are safe to pass around unbound.
 
@@ -24,8 +21,30 @@ export interface DealFilters {
 
 export interface DealRepository {
   listDeals(filters?: DealFilters): Promise<DealListing[]>;
+  /** One page of mapped deals plus the raw row count returned by deal_feed. */
+  listDealPage(filters?: DealFilters): Promise<DealListingPage>;
   /** null when the id is not a UUID or the deal is not visible to the student. */
   getDealById(id: string): Promise<DealListing | null>;
+}
+
+export interface DealListingPage {
+  deals: DealListing[];
+  rowCount: number;
+}
+
+/** Read every page for a filter, keeping the RPC page size within its 100-row cap. */
+export async function listAllDeals(
+  repository: DealRepository,
+  filters: Omit<DealFilters, 'limit' | 'offset'> = {},
+): Promise<DealListing[]> {
+  const deals: DealListing[] = [];
+  let offset = 0;
+  while (true) {
+    const page = await repository.listDealPage({ ...filters, limit: MAX_DEAL_LIMIT, offset });
+    deals.push(...page.deals);
+    if (page.rowCount < MAX_DEAL_LIMIT) return deals;
+    offset += page.rowCount;
+  }
 }
 
 /** Thrown when a deal read fails. */
@@ -109,20 +128,28 @@ function clampOffset(offset: number | undefined): number {
 
 /** Supabase implementation. `rpc` is getSupabase().rpc, passed in so tests can fake it. */
 export function createSupabaseDealRepository(rpc: RpcCaller): DealRepository {
+  const listDealPage = async (filters: DealFilters = {}): Promise<DealListingPage> => {
+    const slugs = (filters.categorySlugs ?? []).filter(isString);
+    const search = filters.search?.trim();
+    const { data, error } = await rpc('deal_feed', {
+      p_category_slugs: slugs.length > 0 ? slugs : null,
+      p_search: search ? search : null,
+      p_limit: clampLimit(filters.limit),
+      p_offset: clampOffset(filters.offset),
+    });
+    if (error) throw new DealQueryError(`Could not load deals: ${error.message}`);
+    if (!Array.isArray(data)) throw new DealQueryError('Could not load deals: unexpected response');
+    // Keep the raw count so callers can page correctly even when malformed rows are dropped.
+    return {
+      deals: data.map(toDealListing).filter((d): d is DealListing => d !== null),
+      rowCount: data.length,
+    };
+  };
+
   return {
-    async listDeals(filters = {}) {
-      const slugs = (filters.categorySlugs ?? []).filter(isString);
-      const search = filters.search?.trim();
-      const { data, error } = await rpc('deal_feed', {
-        p_category_slugs: slugs.length > 0 ? slugs : null,
-        p_search: search ? search : null,
-        p_limit: clampLimit(filters.limit),
-        p_offset: clampOffset(filters.offset),
-      });
-      if (error) throw new DealQueryError(`Could not load deals: ${error.message}`);
-      if (!Array.isArray(data)) throw new DealQueryError('Could not load deals: unexpected response');
-      // Skip a bad row rather than hide every deal.
-      return data.map(toDealListing).filter((d): d is DealListing => d !== null);
+    listDealPage,
+    async listDeals(filters) {
+      return (await listDealPage(filters)).deals;
     },
 
     async getDealById(id) {

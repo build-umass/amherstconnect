@@ -40,8 +40,8 @@ export type OrganizerStackParamList = {
   OrganizerHome: undefined;
   /** With `editListing` the form opens prefilled and saves an edit instead of posting. */
   NewListing: { organizerId: string; editListing?: OrganizerListing };
-  /** The organizer's own listings, with edit and withdraw. */
-  MyListings: { organizerId: string };
+  /** The organizer's own listings, with edit and withdraw. `revoked` shows them read-only and hidden. */
+  MyListings: { organizerId: string; revoked?: boolean };
 };
 
 export type MainTabParamList = {
