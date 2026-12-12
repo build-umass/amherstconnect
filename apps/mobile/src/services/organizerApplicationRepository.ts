@@ -70,11 +70,15 @@ async function enrichWithRevocation(record: OrganizerApplicationRecord): Promise
 }
 
 /** Read the current account's newest application through its RLS-safe view. */
-export async function loadMyOrganizerApplication(): Promise<OrganizerApplicationRecord | null> {
+export async function loadMyOrganizerApplication(expectedAccountId?: string): Promise<OrganizerApplicationRecord | null> {
   const supabase = getSupabase();
   const { data: { user }, error: userError } = await supabase.auth.getUser();
   if (userError) throw userError;
-  if (!user) return null;
+  if (!user) {
+    if (expectedAccountId) throw new Error('Sign in again to check your application status.');
+    return null;
+  }
+  if (expectedAccountId && user.id !== expectedAccountId) throw new Error('Your account changed. Refresh your application status.');
 
   const { data, error } = await supabase
     .from('my_organizer_applications')
@@ -83,46 +87,68 @@ export async function loadMyOrganizerApplication(): Promise<OrganizerApplication
     .limit(1)
     .maybeSingle();
   if (error) throw error;
-  return data ? enrichWithRevocation(toApplicationRecord(data as OrganizerApplicationRow, user.id)) : null;
+  const application = data ? await enrichWithRevocation(toApplicationRecord(data as OrganizerApplicationRow, user.id)) : null;
+  const current = await supabase.auth.getUser();
+  if (current.error) throw current.error;
+  if (current.data.user?.id !== user.id) throw new Error('Your account changed. Refresh your application status.');
+  return application;
+}
+
+/** Bind writes to the initiating session, even if another account signs in before fetch starts. */
+async function applicationWriteSession(expectedAccountId?: string) {
+  const supabase = getSupabase();
+  const { data: { user }, error: userError } = await supabase.auth.getUser();
+  if (userError) throw userError;
+  if (!user) throw new Error('Sign in to change your organizer application.');
+  if (expectedAccountId && user.id !== expectedAccountId) throw new Error('Your account changed. Refresh your application status.');
+  const { data: { session }, error } = await supabase.auth.getSession();
+  if (error) throw error;
+  if (!session || session.user.id !== user.id) throw new Error('Your account changed. Refresh your application status.');
+  return { supabase, user, authorization: `Bearer ${session.access_token}` };
 }
 
 async function callApplicationRpc(
   rpc: 'submit_organizer_application' | 'update_organizer_application',
   draft: OrganizerApplicationDraft,
   applicationId?: string,
+  expectedAccountId?: string,
 ): Promise<OrganizerApplicationRecord> {
-  const supabase = getSupabase();
-  const { data: { user }, error: userError } = await supabase.auth.getUser();
-  if (userError) throw userError;
-  if (!user) throw new Error('Sign in to apply as an organizer.');
+  const { supabase, user, authorization } = await applicationWriteSession(expectedAccountId);
 
   const parameters = applicationRpcParameters(draft);
   const { data, error } = await supabase.rpc(rpc, {
     ...(rpc === 'update_organizer_application' ? { p_application_id: applicationId } : {}),
     ...parameters,
-  });
+  }).setHeader('Authorization', authorization);
   if (error) throw error;
   const row = Array.isArray(data) ? data[0] : data;
   if (!row) throw new Error('The application was saved, but no application details were returned. Refresh to check its status.');
   return enrichWithRevocation(toApplicationRecord(row as OrganizerApplicationRow, user.id));
 }
 
-export function submitMyOrganizerApplication(draft: OrganizerApplicationDraft) {
-  return callApplicationRpc('submit_organizer_application', draft);
+export function submitMyOrganizerApplication(draft: OrganizerApplicationDraft, expectedAccountId?: string) {
+  return callApplicationRpc('submit_organizer_application', draft, undefined, expectedAccountId);
 }
 
-export function updateMyOrganizerApplication(applicationId: string, draft: OrganizerApplicationDraft) {
-  return callApplicationRpc('update_organizer_application', draft, applicationId);
+export function updateMyOrganizerApplication(applicationId: string, draft: OrganizerApplicationDraft, expectedAccountId?: string) {
+  return callApplicationRpc('update_organizer_application', draft, applicationId, expectedAccountId);
 }
 
-export async function withdrawMyOrganizerApplication(applicationId: string): Promise<OrganizerApplicationRecord> {
-  const supabase = getSupabase();
-  const { data: { user }, error: userError } = await supabase.auth.getUser();
-  if (userError) throw userError;
-  if (!user) throw new Error('Sign in to withdraw your application.');
-  const { data, error } = await supabase.rpc('withdraw_organizer_application', { p_application_id: applicationId });
+export async function withdrawMyOrganizerApplication(applicationId: string, expectedAccountId?: string): Promise<OrganizerApplicationRecord> {
+  const { supabase, user, authorization } = await applicationWriteSession(expectedAccountId);
+  const { data, error } = await supabase.rpc('withdraw_organizer_application', { p_application_id: applicationId })
+    .setHeader('Authorization', authorization);
   if (error) throw error;
   const row = Array.isArray(data) ? data[0] : data;
   if (!row) throw new Error('The application was withdrawn, but no updated details were returned. Refresh to check its status.');
   return enrichWithRevocation(toApplicationRecord(row as OrganizerApplicationRow, user.id));
+}
+
+/** Pending edits keep their ID; a reapplication uses submit and preserves the decision history. */
+export function saveMyOrganizerApplication(draft: OrganizerApplicationDraft, previous: OrganizerApplicationRecord | undefined, accountId: string) {
+  if (previous && previous.accountId !== accountId) throw new Error('This application belongs to another account.');
+  if (previous && !['pending', 'rejected', 'withdrawn'].includes(previous.status)) throw new Error('This application has already been decided. Refresh its status.');
+  return previous?.status === 'pending'
+    ? updateMyOrganizerApplication(previous.id, draft, accountId)
+    : submitMyOrganizerApplication(draft, accountId);
 }

@@ -19,8 +19,8 @@ import { useSavedEvents } from '../../hooks/useBookmarks';
 import EventCard from '../../components/EventCard';
 import type { Event } from '../../types/event';
 import type { ProfileStackParamList } from '../../types/navigation';
-import { ORGANIZER_STATUS_LABELS, type OrganizerApplicationRecord } from '../../services/organizerApplications';
-import { loadMyOrganizerApplication } from '../../services/organizerApplicationRepository';
+import { ORGANIZER_STATUS_LABELS } from '../../services/organizerApplications';
+import { useOrganizerApplication } from '../../hooks/useOrganizerApplication';
 
 const MAROON = '#881c1c';
 
@@ -58,9 +58,8 @@ export default function ProfileScreen() {
   const initialSavedFocus = useRef(true);
 
   const [activeTab, setActiveTab] = useState<ProfileTab>('saved');
-  const [organizerApplication, setOrganizerApplication] = useState<OrganizerApplicationRecord | null>(null);
-  const [loadingOrganizerApplication, setLoadingOrganizerApplication] = useState(true);
-  const [organizerApplicationError, setOrganizerApplicationError] = useState<string | null>(null);
+  const { application: organizerApplication, loading: loadingOrganizerApplication, error: organizerApplicationError,
+    stale: organizerApplicationStale, refresh: refreshOrganizerApplication } = useOrganizerApplication();
   const initial = (profile?.displayName ?? 'U').charAt(0).toUpperCase();
   const interests = profile?.interests ?? [];
 
@@ -73,22 +72,6 @@ export default function ProfileScreen() {
       void refetchSaved();
     }, [refetchSaved]),
   );
-
-  const refreshOrganizerApplication = useCallback(async () => {
-    setLoadingOrganizerApplication(true);
-    setOrganizerApplicationError(null);
-    try {
-      setOrganizerApplication(await loadMyOrganizerApplication());
-    } catch (error) {
-      setOrganizerApplicationError(error instanceof Error ? error.message : 'Could not load organizer application.');
-    } finally {
-      setLoadingOrganizerApplication(false);
-    }
-  }, []);
-
-  useFocusEffect(useCallback(() => {
-    void refreshOrganizerApplication();
-  }, [refreshOrganizerApplication]));
 
   const handleEventPress = (event: Event) => {
     navigation.navigate('EventDetail', { eventId: event.id, event });
@@ -265,7 +248,7 @@ export default function ProfileScreen() {
           </Text>
           {loadingOrganizerApplication ? <ActivityIndicator color={MAROON} /> : organizerApplicationError ? (
             <View>
-              <Text style={styles.organizerDescription} accessibilityRole="alert">{organizerApplicationError}</Text>
+              <Text style={styles.organizerDescription} accessibilityRole="alert">{organizerApplicationError}{organizerApplicationStale ? ' Showing the last loaded status.' : ''}</Text>
               <TouchableOpacity accessibilityRole="button" onPress={() => void refreshOrganizerApplication()}>
                 <Text style={styles.editLink}>Try again</Text>
               </TouchableOpacity>

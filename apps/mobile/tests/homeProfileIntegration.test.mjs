@@ -82,7 +82,7 @@ const Profile = load('../src/screens/main/ProfileScreen.tsx', {
   '../../hooks/useBookmarks': { useSavedEvents: () => saved },
   '../../components/EventCard': component('EventCard'),
   '../../services/organizerApplications': {},
-  '../../services/organizerApplicationRepository': { loadMyOrganizerApplication: async () => null },
+  '../../hooks/useOrganizerApplication': { useOrganizerApplication: () => ({ application: null, loading: false, stale: false, error: null, refresh: async () => {} }) },
 });
 function nodes(node) {
   if (!React.isValidElement(node)) return [];

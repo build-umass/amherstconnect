@@ -1,5 +1,5 @@
 import { fonts, fontSizes } from '../../constants/typography';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, TouchableOpacity, View } from 'react-native';
 import { Text, TextInput } from '../../components/AppText';
 import { useNavigation, useRoute } from '@react-navigation/native';
@@ -8,54 +8,51 @@ import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { OrganizerFlowParamList } from '../../types/navigation';
 import { useAuth } from '../../contexts/AuthContext';
 import {
-  EMPTY_ORGANIZER_APPLICATION,
+  organizerApplicationDraft,
   ORGANIZER_KINDS,
   POSTING_FREQUENCIES,
-  type OrganizerApplicationRecord,
   validateOrganizerApplication,
   type OrganizerApplicationDraft,
   type OrganizerApplicationField,
 } from '../../services/organizerApplications';
-import { loadMyOrganizerApplication, submitMyOrganizerApplication, updateMyOrganizerApplication } from '../../services/organizerApplicationRepository';
+import { loadMyOrganizerApplication, saveMyOrganizerApplication } from '../../services/organizerApplicationRepository';
 
 type Nav = NativeStackNavigationProp<OrganizerFlowParamList, 'OrganizerApplication'>;
 type ApplicationRoute = RouteProp<OrganizerFlowParamList, 'OrganizerApplication'>;
-
-function editableDraft(application?: OrganizerApplicationRecord): OrganizerApplicationDraft {
-  if (!application) return { ...EMPTY_ORGANIZER_APPLICATION };
-  return {
-    ...application.draft,
-    // A new submission after rejection or withdrawal must explicitly accept
-    // the terms again; pending edits retain their existing consent state.
-    termsAccepted: application.status === 'pending' && application.draft.termsAccepted,
-  };
-}
 
 export default function OrganizerApplicationScreen() {
   const navigation = useNavigation<Nav>();
   const route = useRoute<ApplicationRoute>();
   const { user } = useAuth();
-  const [draft, setDraft] = useState<OrganizerApplicationDraft>(() => editableDraft(route.params?.application));
+  const [draft, setDraft] = useState<OrganizerApplicationDraft>(() => organizerApplicationDraft(route.params?.application, user?.id ?? null));
+  const session = useRef({ accountId: user?.id, mounted: true });
+  session.current.accountId = user?.id;
+  useEffect(() => { session.current.mounted = true; return () => { session.current.mounted = false; }; }, []);
   const [errors, setErrors] = useState<Partial<Record<OrganizerApplicationField, string>>>({});
   const [submitting, setSubmitting] = useState(false);
+  const [checkError, setCheckError] = useState<string | null>(null);
+  const [checkAttempt, setCheckAttempt] = useState(0);
   const [checkingApplication, setCheckingApplication] = useState(!route.params?.application);
 
   useEffect(() => {
-    if (route.params?.application) {
-      setDraft(editableDraft(route.params.application));
+    setCheckError(null);
+    if (route.params?.application?.accountId === user?.id && route.params?.application) {
+      setDraft(organizerApplicationDraft(route.params.application, user?.id ?? null));
       setCheckingApplication(false);
       return;
     }
+    setCheckingApplication(true);
+    setDraft(organizerApplicationDraft(undefined, user?.id ?? null));
     let current = true;
-    loadMyOrganizerApplication().then(application => {
+    loadMyOrganizerApplication(user?.id).then(application => {
       if (current && application) navigation.replace('OrganizerApplicationStatus', { application });
     }).catch(error => {
-      if (current) Alert.alert('Could not check your application', error instanceof Error ? error.message : 'Try again in a moment.');
+      if (current) setCheckError(error instanceof Error ? error.message : 'Could not check your application. Try again.');
     }).finally(() => {
       if (current) setCheckingApplication(false);
     });
     return () => { current = false; };
-  }, [navigation, route.params?.application]);
+  }, [navigation, route.params?.application, user?.id, checkAttempt]);
 
   function update<K extends OrganizerApplicationField>(field: K, value: OrganizerApplicationDraft[K]) {
     setDraft(current => ({ ...current, [field]: value }));
@@ -63,6 +60,7 @@ export default function OrganizerApplicationScreen() {
   }
 
   async function submit() {
+    if (checkingApplication || checkError || submitting) return;
     if (!user?.email) {
       setErrors({ organizationName: 'Your signed-in account needs an email address to apply.' });
       return;
@@ -70,17 +68,16 @@ export default function OrganizerApplicationScreen() {
     const nextErrors = validateOrganizerApplication(draft);
     setErrors(nextErrors);
     if (Object.keys(nextErrors).length > 0) return;
+    const accountId = user.id;
+    const currentSession = () => session.current.mounted && session.current.accountId === accountId;
     setSubmitting(true);
     try {
-      const currentApplication = route.params?.application;
-      const application = currentApplication?.status === 'pending'
-        ? await updateMyOrganizerApplication(currentApplication.id, draft)
-        : await submitMyOrganizerApplication(draft);
-      navigation.replace('OrganizerApplicationStatus', { application });
+      const application = await saveMyOrganizerApplication(draft, route.params?.application, accountId);
+      if (currentSession()) navigation.replace('OrganizerApplicationStatus', { application });
     } catch (error) {
-      Alert.alert('Application not saved', error instanceof Error ? error.message : 'Try again in a moment.');
+      if (currentSession()) Alert.alert('Application not saved', error instanceof Error ? error.message : 'Try again in a moment.');
     } finally {
-      setSubmitting(false);
+      if (currentSession()) setSubmitting(false);
     }
   }
 
@@ -111,6 +108,12 @@ export default function OrganizerApplicationScreen() {
   return (
     <KeyboardAvoidingView style={styles.container} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
       {checkingApplication ? <View style={styles.loading}><ActivityIndicator color="#881c1c" /><Text style={styles.helper}>Checking your application…</Text></View> : null}
+      {checkError ? <View style={styles.loading}>
+        <Text accessibilityRole="alert">{checkError}</Text>
+        <TouchableOpacity accessibilityRole="button" onPress={() => setCheckAttempt(value => value + 1)}>
+          <Text style={styles.helper}>Try again</Text>
+        </TouchableOpacity>
+      </View> : null}
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         <Text style={styles.heading}>Apply as an organizer</Text>
         <Text style={styles.intro}>Tell us about your organization. We’ll review your application before you can publish listings.</Text>
@@ -181,7 +184,7 @@ export default function OrganizerApplicationScreen() {
         </TouchableOpacity>
         {!!errors.termsAccepted && <Text style={styles.fieldError}>{errors.termsAccepted}</Text>}
 
-        <TouchableOpacity style={styles.primary} onPress={() => void submit()} disabled={submitting || checkingApplication}>
+        <TouchableOpacity style={styles.primary} onPress={() => void submit()} disabled={submitting || checkingApplication || !!checkError}>
           {submitting ? <ActivityIndicator color="#fff" /> : <Text style={styles.primaryText}>{route.params?.application?.status === 'pending' ? 'Save application' : 'Submit application'}</Text>}
         </TouchableOpacity>
       </ScrollView>
